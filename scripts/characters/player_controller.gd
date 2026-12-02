@@ -24,9 +24,9 @@ signal fell_out_of_world
 ## running into it, the bounce back speed, a small hop (px/s), and how long (s) input
 ## is ignored while bouncing.
 @export var wall_bounce_min_speed: float = 300.0
-@export var wall_bounce_speed: float = 230.0
-@export var wall_bounce_hop: float = 260.0
-@export var wall_bounce_lock: float = 0.22
+@export var wall_bounce_speed: float = 130.0
+@export var wall_bounce_hop: float = 110.0
+@export var wall_bounce_lock: float = 0.14
 
 @export_group("Air")
 @export var gravity: float = 2400.0

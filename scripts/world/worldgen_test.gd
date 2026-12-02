@@ -17,6 +17,7 @@ extends Node2D
 @onready var _wind: Wind = $Wind
 @onready var _atmosphere: Atmosphere = $Atmosphere
 @onready var _info: Label = $Hud/Info
+@onready var _hud: CanvasLayer = $Hud
 @onready var _pickups: PickupManager = $Pickups
 @onready var _dust: DustPuffs = $Dust
 
@@ -41,6 +42,8 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"debug_new_world"):
 		_world.generate(_random_seed())
+	elif event.is_action_pressed(&"toggle_hud"):
+		_hud.visible = not _hud.visible
 
 
 func _random_seed() -> int:
@@ -91,5 +94,5 @@ func _on_pickup_collected(definition: PickupDefinition, amount: int) -> void:
 
 
 func _update_info() -> void:
-	_info.text = "Seed %d    Gold: %d\nA/D: move   Space: jump   Shift: run   S: crouch   1: sword   2: shield   LMB: swing (hold: heavy)   RMB: block (shield)   Mouse: look   Page Up/Down: zoom   N: new world" \
+	_info.text = "Seed %d    Gold: %d\nA/D: move   Space: jump   Shift: run   S: crouch   1: sword   2: shield   LMB: swing (hold: heavy)   RMB: block (shield)   Mouse: look   Page Up/Down: zoom   N: new world   Esc: hide UI" \
 		% [_seed, _gold]

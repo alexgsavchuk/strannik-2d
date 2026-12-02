@@ -10,7 +10,7 @@ _Implementation notes. Agents keep this in sync with the code and may edit it fr
 |---|---|
 | `assets/ui/cursors/cursor_arrow.svg`, `cursor_hand.svg` | The two cursors, 32 × 32: from the user's duotone icons, recolored with a solid white inside and a black outline |
 | `scripts/ui/interaction_hover.gd` | `InteractionHover` (`Node2D`, node in the test level): cursor, hover detection, highlight, tooltip |
-| Test level `Hud/Tooltip` | The tooltip `Label` (20 px, black outline) |
+| Test level `WorldUi/Tooltip` | The tooltip `Label` (20 px, black outline), on its own `CanvasLayer` (layer 9, under the HUD's 10) so hiding the HUD with Esc doesn't hide it |
 
 ## How it works
 

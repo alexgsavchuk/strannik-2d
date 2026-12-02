@@ -89,12 +89,12 @@ The rig poses on `_physics_process`, right after its parent body moves, so plant
 | Gravity; jump speed | 2400 px/s²; 890 px/s → apex about 158 px (2.5 tiles), 0.73 s in the air |
 | Short hop (release early) | rising speed cut to 45% → about 70 px |
 | Coyote time; jump buffer | 0.1 s; 0.12 s |
-| Wall bounce | hitting a wall at ≥ 300 px/s: thrown back at 230 px/s with a 260 px/s hop (on the floor), input ignored for 0.22 s |
+| Wall bounce | hitting a wall at ≥ 300 px/s: pushed back at 130 px/s with a 110 px/s hop (on the floor), input ignored for 0.14 s |
 | Collision | capsule 32 × 150 px (125 px crouched); physics layer 2 (characters), mask 1 (world) |
 
 - Facing always follows the cursor (`turn_dead_zone`, 6 px). Moving away from the cursor is backtracking, always at the slow speed.
 - **Draw depth:** after each landing, the player takes the `stand_z` metadata of the surface underfoot as its `z_index` (0 if none), and keeps it while airborne. Standing on a background mesa he draws behind everything nearer (see `world_generation.md`, "Draw order"); on the ground he draws in front.
-- **Wall bounce:** `_check_wall_bounce()` runs after `move_and_slide()`. If the speed before the move was at least `wall_bounce_min_speed` (300, so running, not walking) and the body hit a wall it was moving into, `velocity.x` flips to `wall_bounce_speed` away from it, a small hop `wall_bounce_hop` is added when on the floor, and steering is ignored for `wall_bounce_lock` (0.22 s). `HumanoidRig.notify_bumped(strength)` adds a small squash (60% of a landing's at full speed).
+- **Wall bounce:** `_check_wall_bounce()` runs after `move_and_slide()`. If the speed before the move was at least `wall_bounce_min_speed` (300, so running, not walking) and the body hit a wall it was moving into, `velocity.x` flips to `wall_bounce_speed` away from it, a small hop `wall_bounce_hop` is added when on the floor, and steering is ignored for `wall_bounce_lock` (0.14 s). `HumanoidRig.notify_bumped(strength)` adds a small squash (35% of a landing's at full speed).
 - **Crouch:** only on the floor. The capsule shrinks to `crouch_height` (its bottom stays at the feet). Standing up waits for headroom (`test_move` upward, so one-way mesas overhead don't block it). Run is ignored while crouched.
 - `get_look_point()` returns the mouse; AI or tests can override it.
 - `fell_out_of_world` fires below `kill_y`; the test level respawns the player at `spawn_column` (4). `spawn_at()` resets physics interpolation, so a respawn doesn't glide across the map.
@@ -111,6 +111,7 @@ The rig poses on `_physics_process`, right after its parent body moves, so plant
 | `run` | Shift |
 | `crouch` | S, Down |
 | `debug_new_world` | N |
+| `toggle_hud` | Esc (test level: hides or shows the HUD panels and info; world tooltips stay) |
 | `quick_slot_1` … `quick_slot_10`, `attack`, `block` | 1–9, 0; left mouse; right mouse (see `combat.md`) |
 
 ## Camera and smooth motion

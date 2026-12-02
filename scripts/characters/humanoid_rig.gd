@@ -138,7 +138,7 @@ func _ready() -> void:
 ## Call when the character runs into a wall: a little squash, like a soft landing.
 ## [param strength] 0..1.
 func notify_bumped(strength: float) -> void:
-	_squash_velocity += bounce_squash * 0.6 * clampf(strength, 0.0, 1.0) * sqrt(bounce_stiffness) * 1.4
+	_squash_velocity += bounce_squash * 0.35 * clampf(strength, 0.0, 1.0) * sqrt(bounce_stiffness) * 1.4
 
 
 ## Call when the character touches down; [param impact_speed] is the downward speed in px/s.

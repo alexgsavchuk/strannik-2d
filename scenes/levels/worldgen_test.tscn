@@ -160,7 +160,10 @@ offset_top = 362.0
 color_filter = NodePath("../../Camera/CameraColorFilter/Filter")
 film_grain = NodePath("../../Camera/CameraFilmGrain/Grain")
 
-[node name="Tooltip" type="Label" parent="Hud"]
+[node name="WorldUi" type="CanvasLayer" parent="."]
+layer = 9
+
+[node name="Tooltip" type="Label" parent="WorldUi"]
 visible = false
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 6
@@ -177,4 +180,4 @@ script = ExtResource("24")
 player = NodePath("../Player")
 arrow_cursor = ExtResource("25")
 hand_cursor = ExtResource("26")
-tooltip = NodePath("../Hud/Tooltip")
+tooltip = NodePath("../WorldUi/Tooltip")

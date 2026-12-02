@@ -12,6 +12,7 @@ const KEYS := {
 	&"run": [KEY_SHIFT],
 	&"crouch": [KEY_S, KEY_DOWN],
 	&"debug_new_world": [KEY_N],
+	&"toggle_hud": [KEY_ESCAPE],
 	&"quick_slot_1": [KEY_1], &"quick_slot_2": [KEY_2], &"quick_slot_3": [KEY_3],
 	&"quick_slot_4": [KEY_4], &"quick_slot_5": [KEY_5], &"quick_slot_6": [KEY_6],
 	&"quick_slot_7": [KEY_7], &"quick_slot_8": [KEY_8], &"quick_slot_9": [KEY_9],
