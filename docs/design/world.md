@@ -12,24 +12,38 @@ Setting and eras: `story.md`.
 - Regions are organized by biome (e.g. forest, swamp, villages, industrial zones, caves).
 - Goal: **seamless travel** with no loading screens, loaded in chunks as the player moves.
 - **Semi-randomly generated:** generated regions vary terrain, encounter placement, loot and minor points of interest; hubs and landmarks stay the same every time.
-- **Partly destructible:** parts of the world can be damaged or destroyed (e.g. fences, huts, crates, trees, shrines, some terrain). Hubs and key structures stay intact.
+- **Vertical as well as horizontal** (decided 2026-12-01): the world goes down into caves and mines and up into towers and castles, not only left-right. Chunks stream in both directions.
+- **Depth layers** (decided 2026-12-02): characters standing on a background platform draw behind everything nearer to the camera, and change depth when they land on a different layer.
+- **Diggable, blastable terrain** (decided 2026-12-01): the player can dig and blast through terrain. Objects (fences, huts, crates, trees, shrines) can also be destroyed.
+  - Hubs, landmarks and key structures stay intact (**TBD:** made of indestructible material, or simply protected).
 
 **TBD:**
-- Does the world extend **vertically** too (caves, mines, towers you go down/up into), or mostly left-right?
 - Is the world map fixed (same layout every playthrough, random details) or regenerated per playthrough/seed?
-- How terrain destruction works (tile-based digging and blasting, or only marked objects break) and whether destruction persists.
+- Terrain tools: what digs (pickaxe/shovel?) and what blasts (explosives, heavy weapons, god powers?); whether some materials are harder or indestructible; whether dug-out material becomes a resource (`survival.md`).
+- Whether destruction persists when the player leaves and returns (it should, for a living world, but it adds to save size).
 - Region list, chunk size and streaming approach.
+
+**Design implications of digging:** players can tunnel around handcrafted content, under hubs, or past encounters and puzzles. Decide early which areas can't be dug through. Enemy pathfinding and lighting also need to update as terrain changes.
+
+**Pits** (decided 2026-12-02, replacing bottomless gaps): gaps in the ground are shallow pits with a floor, never bottomless, and every pit can be climbed out of.
 
 **Scope note:** generation + chunk streaming + destruction is the most technically demanding part of this design. Recommended path: build the vertical slice as one small handcrafted area first, then prototype streaming between two areas. The 3D project already streams chunks; its approach (`strannik-2/docs/tech/world.md`) is a useful reference, though 2D is simpler.
 
 ## 2. Lighting & day/night (decided 2026-12-01)
 
 - **Atmospheric 2D lighting:** darkness is a real presence; light comes from lanterns, torches, fires, windows, muzzle flashes, explosions, glowing loot and god omens. Characters and props cast shadows from nearby lights.
-- **Day/night cycle:** the world moves through dawn, day, dusk and night.
-  - Night is darker and more dangerous; it's when horror peaks.
-  - Day/night ties into the gods (Dazhbog favors daylight; night creatures and Morana's minions roam at night; see `factions.md`).
+- **Day/night cycle** (decided 2026-12-01): **day lasts 10 minutes and night 6 minutes** of real time (16-minute cycle; tuning values, not hard-coded), with dawn and dusk transitions between them.
+  - Sunrise is 05:00 and sunset 20:00; dawn and dusk last 90 seconds each, within the 10-minute day (placeholder tuning values).
+  - **For now, night changes only lighting and ambience (stars).** Fireflies were tried and removed for now (2026-12-02).
+  - **Built to extend:** the cycle should broadcast the time of day (e.g. a "night started" signal and a current phase) so other systems can react later without changing it. Planned night changes:
+    - different creatures and mobs spawning at night;
+    - humanoid enemies behaving differently, e.g. sleeping in camps, posting guards, carrying torches;
+    - god ties: Dazhbog favors daylight; night creatures and Morana's minions roam at night (see `factions.md`).
 
-**TBD:** Length of a full day; whether the player can sleep/skip time; what changes at night beyond darkness (spawns, enemy types, shop hours, events); whether light sources the player carries (a lantern?) matter for gameplay.
+- **Sun** (decided 2026-12-02): the sun always has a soft glow and aura, with no crisp edge, at every time of day.
+- **Camera look** (decided 2026-12-02): two prominent vignettes and a slight desaturation over the world give it a grittier, less colorful look; the HUD keeps full color. Distant layers fade only slightly toward the sky color, and the sun's lens flare and bokeh stay very low-key, with its rays behind the sun disk. A subtle film grain covers the whole picture (not the HUD) for a grittier look (decided 2026-12-02). For now the desaturation and grain strengths are on test sliders, from off to maximum, while the look is tuned; both default to 20%.
+
+**TBD:** Whether the player can sleep/skip time; whether the cycle continues underground (and how caves are lit); whether light sources the player carries (a lantern?) matter for gameplay.
 
 ## 3. A living world (decided)
 
@@ -39,6 +53,7 @@ Ideas to explore (**TBD**):
 - **Growth:** plants and forests regrow over cleared or burned land; villages rebuild; favored gods make their domains flourish.
 - **Decay:** pollution spreads from industrial zones, poisoning water and land; corpses, gibs and ruins rot over time; angered gods blight their domains.
 - **Unpredictability:** random events (storms, spirit sightings, raids, a god's omen), wandering creatures, weather and day/night that change how areas play.
+- **Foliage reacts** (decided 2026-12-02): bushes wobble when walked or run through.
 - **Player impact:** the player's choices (gods served or destroyed, Church standing, industry helped or sabotaged) visibly change regions over time.
 
 **Constraint:** world state that changes over time has to be saved per chunk and survive chunk streaming. Plan the save format with that in mind.

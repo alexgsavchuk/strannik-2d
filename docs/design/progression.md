@@ -22,6 +22,7 @@ Four layers of character growth:
 ## 2. Loot & items
 
 - **Pickups: gold and gems** (decided): enemies throw out loot on death (a few gold coins, and sometimes a gem). Items fly out, land on the ground, glint, and are collected automatically and instantly when the player comes close, with a sparkle flash and a "+1 gold" / "+1 gem" popup.
+- **Scattered gold** (decided 2026-12-02): gold coins also lie scattered in the world. Coins spin, glow faintly gold and cast a soft gold light (most visible at night), shimmer white, sparkle and hop now and then; collecting one makes a brief gold glow and light flash, a quick spinning flash at a random angle, and a few small sparks that fall, with no popup text (decided 2026-12-02, replacing the "+1 gold" popup for coins).
 - **Data-driven** (decided): every item is defined as data, not hard-coded.
 - **TBD:** Where gold and gems are shown (HUD) and what they're spent on; drop amounts move into loot tables once those exist.
 - **To define:** base weapon types, rarity tiers, stat affixes, loot tables per enemy/area.

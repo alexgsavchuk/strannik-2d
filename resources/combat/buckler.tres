@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="Shield" load_steps=4 format=3 uid="uid://dx6agadujqb0m"]
+
+[ext_resource type="Script" uid="uid://1ksfm4ajhbrx" path="res://scripts/combat/shield.gd" id="1"]
+[ext_resource type="Texture2D" uid="uid://bcls5cng86t23" path="res://assets/weapons/buckler_hold.png" id="2"]
+[ext_resource type="Texture2D" uid="uid://hon35ripg61j" path="res://assets/weapons/buckler_use.png" id="3"]
+
+[resource]
+script = ExtResource("1")
+block_texture = ExtResource("3")
+block_position = Vector2(6, 4)
+block_rotation_degrees = 0.0
+block_scale = Vector2(0.78, 1.5)
+block_z_index = 125
+block_pose = Vector3(-0.75, 1.2, 0)
+display_name = "Buckler"
+hand = 1
+texture = ExtResource("2")
+position = Vector2(-7.06, -1.71)
+rotation_degrees = -71.74
+scale = Vector2(-1.25, 1.25)
+z_index = 5
+carry_arm_swing = 0.35
+carry_pose = Vector3(0.35, 1, 0)

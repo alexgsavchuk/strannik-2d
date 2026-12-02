@@ -12,6 +12,48 @@ _Design doc. Owner: the user. Agents must not edit this file without explicit ap
 | 2026-12-01 | 2.5D means parallax depth only; play happens on one plane. Atmospheric 2D lighting and a day/night cycle. |
 | 2026-12-01 | World is a hybrid: handcrafted hubs and landmarks stitched together by generated, partly destructible regions. |
 | 2026-12-01 | Aiming is free 360° mouse aim. Hit feedback is light screen shake plus zoom punch on big hits. |
+| 2026-12-01 | Gear can layer over, partially hide, or fully hide the body part underneath; hiding is common. |
+| 2026-12-01 | The world goes vertical too (caves, mines, towers, castles). Terrain can be dug and blasted through. |
+| 2026-12-01 | Day/night: 10-minute day, 6-minute night. For now night changes only lighting; the cycle is built so night-specific spawns and enemy behavior (e.g. sleeping) can be added later. |
+| 2026-12-01 | Proof of concept first: procedural platform world, ahead of Milestone 0 (the limb rig). |
+| 2026-12-01 | World tiles are 64×64 px. (Pixels per meter stays TBD.) |
+| 2026-12-01 | Generated terrain must be completable within the player's jump limits. Cliffs above the limit get crate steps. |
+| 2026-12-01 | One-way platforms exist, as mesas behind the ground. |
+| 2026-12-01 | Crates are objects rather than terrain tiles, so they can become destructible. |
+| 2026-12-01 | Generated gaps are bottomless for now; revisit with caves. |
+| 2026-12-01 | Wind is a world-wide force with an amount and a left/right direction. |
+| 2026-12-01 | Foliage art is never mirrored; variety comes from scale and variants. |
+| 2026-12-01 | The sky blends four painted backgrounds (morning, midday, dusk, night), with a tint on the world, a sun that lights it, and stars at night. |
+| 2026-12-01 | Sunrise is 05:00 and sunset 20:00. Dawn and dusk last 90 seconds each and count as part of the 10-minute day (placeholder tuning values). |
+| 2026-12-01 | Foliage rocks rigidly and never distorts. |
+| 2026-12-01 | Things farther in the background blend toward the sky color instead of darkening. |
+| 2026-12-01 | The sun has lens flare and bokeh, hidden when something covers it. |
+| 2026-12-01 | Fireflies appear at night and light the landscape. For now night changes only lighting and ambience (stars, fireflies); this replaces "only lighting". |
+| 2026-12-02 | Fireflies removed for now (reverses the row above); night's ambience is just stars. |
+| 2026-12-02 | The camera has two prominent vignettes and a slight desaturation over the world for a grittier look; the HUD is not affected. |
+| 2026-12-02 | Background fade, lens flare and bokeh stay very subtle; the sun's rays sit behind its disk. |
+| 2026-12-02 | Backtracking: moving away from the cursor keeps the character facing it and steps backward (animated) at a slower speed. |
+| 2026-12-02 | Walking is the default movement; holding Shift runs. A jump reaches about 2.5 tiles, so two-row cliffs are jumpable; releasing jump early gives a short hop. |
+| 2026-12-02 | Holding S crouches: slower movement, a shorter body (for ducking under fire later), and no standing up under a solid ceiling. |
+| 2026-12-02 | The widest generated gaps need a running jump; a walking jump doesn't clear them. |
+| 2026-12-02 | Characters standing on a background platform draw behind everything nearer to the camera; they change depth when they land on a different layer. |
+| 2026-12-02 | Quick belt: number keys 1–0 hold player-chosen items; pressing a slot draws or puts away its item. One-handed weapons go in the right hand, shields in the left, and both can be out at once. Prototype: 1 = sword, 2 = shield. Replaces "1 = sword, 2 = pistol, one weapon in hand at a time". |
+| 2026-12-02 | Melee swings aim toward the cursor; blocking raises the shield toward it. |
+| 2026-12-02 | Left click = quick swing; hold left = wind-up and heavy swing on release; hold right = block (sword parry without a shield). No running while blocking or winding up. |
+| 2026-12-02 | Items are drawn from and put back into the backpack, with a reach-over-the-shoulder animation. |
+| 2026-12-02 | The sun always has a soft glow and aura, with no crisp edge. |
+| 2026-12-02 | The camera slowly zooms in while the player stands still, and zooms out when walking, more when running. |
+| 2026-12-02 | A subtle film-grain filter covers the whole picture (not the HUD) for a grittier look. |
+| 2026-12-02 | Melee: the camera eases out slowly during a wind-up and pops (quick zoom in and out, no shake) on the swing; heavy swings pop harder. |
+| 2026-12-02 | The character raises his arms while falling. |
+| 2026-12-02 | Only a shield blocks; with no shield, block does nothing (the sword-only parry is removed). |
+| 2026-12-02 | Gold coins lie scattered in the world: a spinning coin with a faint gold glow, random white shimmers, sparkles and hops; collecting bursts into sparks with a "+1 gold" popup. |
+| 2026-12-02 | Dust puffs under the feet on landing and with each step, stronger when running; collecting a coin flashes and throws a few small falling sparks. |
+| 2026-12-02 | No popup text when collecting coins. Desaturation and film grain get test sliders (off to maximum) while the look is tuned. |
+| 2026-12-02 | Gaps are shallow pits with a floor (1–2 rows below the lower rim, always climbable), replacing bottomless gaps. |
+| 2026-12-02 | Coins cast a soft gold light (most visible at night); collecting adds a brief gold glow and light flash, and the flash spins at a random angle. |
+| 2026-12-02 | Desaturation and film grain default to 20%. |
+| 2026-12-02 | Bushes wobble when moved through; running into a wall bounces the player back; custom arrow/hand cursors (replacing the planned crosshair; crosshair for guns TBD); interactables in reach brighten slightly and show a name tooltip on hover. |
 
 ## Inherited from the 3D project
 

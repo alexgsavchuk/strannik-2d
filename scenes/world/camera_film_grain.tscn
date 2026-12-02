@@ -1,0 +1,20 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Shader" path="res://assets/shaders/film_grain.gdshader" id="1"]
+
+[sub_resource type="ShaderMaterial" id="grain"]
+shader = ExtResource("1")
+shader_parameter/strength = 0.06
+shader_parameter/grain_size = 1.6
+shader_parameter/frame_rate = 24.0
+shader_parameter/color_amount = 0.15
+
+[node name="CameraFilmGrain" type="CanvasLayer"]
+layer = 5
+
+[node name="Grain" type="ColorRect" parent="."]
+material = SubResource("grain")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2

@@ -1,0 +1,46 @@
+# Tech — Pickups (gold coins)
+
+_Implementation notes. Agents keep this in sync with the code and may edit it freely. Design intent: `docs/design/progression.md` §2._
+
+**Status (2026-12-02):** gold coins lie scattered over the test level and are collected by walking into them. No enemy drops, gems or loot tables yet.
+
+**Try it:** run `scenes/levels/worldgen_test.tscn` (F6) and walk into a coin. The HUD's top line counts gold. N makes a new world with new coins.
+
+## Pieces
+
+| File | Role |
+|---|---|
+| `scripts/pickups/pickup_definition.gd` | `PickupDefinition` resource: id (`&"gold"`), amount, popup text and color, spin frames, glow, shimmer, sparks, collect burst, bounce |
+| `resources/pickups/gold_coin.tres` | The gold coin |
+| `assets/pickups/` | `coin_spin_0` … `coin_spin_7` (32×32, one spin, played in order), `spark_large.png`, `spark_small.png` (the twinkles on a coin) |
+| `assets/effects/` | `bullet_impact.png` (the collect flash), `particle_spark_small.png` (the collect sparks) |
+| `scripts/pickups/pickup.gd` | `Pickup` (`Node2D`): one pickup in the world. Builds its own children; driven by the manager's `tick()` |
+| `scripts/pickups/pickup_manager.gd` | `PickupManager`: pools pickups, sparks and popups; collection; `collected(definition, amount)` signal. Node `Pickups` in the test level |
+
+## A pickup
+
+- The node sits at the resting point (`rest_height` 14 px above the surface). A child `body` holds everything that hops.
+- **Spin:** an `AnimatedSprite2D` with the definition's frames at 10 fps; random start frame and speed (0.8–1.2×), so coins don't spin in sync. One `SpriteFrames` per definition, shared.
+- **Glow:** a soft radial `GradientTexture2D` behind the coin, `glow_color` (gold, alpha 0.5), radius 26 px, pulsing by 35% at 2.2 rad/s with a random phase. Normal blending: additive washed out to white against the bright sky.
+- **Light:** each coin carries a `PointLight2D` (`light_color` gold, `light_energy` 0.7, `light_radius` 80 px, soft gaussian falloff from `Pickup.gaussian_texture()`), pulsing with the glow. It lights the coin and its surroundings, which shows most at night when the world tint is dark. Off while the coin is pooled. Godot culls lights outside the view.
+- **Shimmer:** at random intervals (1.5–6 s), a white diagonal band sweeps across the coin in 0.35 s. The band is a child of the sprite, clipped to its shape (`clip_children`), and clipping is switched on only while it sweeps, since it costs an extra pass.
+- **Sparks:** at random intervals (1–4.5 s), one of the spark textures twinkles at a random point on the coin: grows and shrinks over 0.45 s, turning a little, at 0.35–0.7 scale.
+- **Hops:** at random intervals (1.2–5 s), it hops at 110–260 px/s (gravity 1100 px/s²), rebounds once with 35% of the landing speed, and squashes briefly on landing.
+
+## Collecting
+
+- `PickupManager` checks every physics tick whether a pickup's drawn center (including its hop) is inside the collector's box: `collect_offset` (0, −75) from the player's feet, half size `collect_extents` (34, 92), about the player's body.
+- On collecting: the pickup goes back to the pool. A soft gold gaussian glow (`collect_glow_color`, alpha 0.75, radius 70 px) blooms and fades over `collect_glow_time` 0.3 s, with a pooled `PointLight2D` flash (`collect_light_energy` 1.4, radius 170 px) over the same time. A quick flash (`collect_flash`, the bullet impact, at 0.7 scale) starts at a random angle, spins at 4–9 rad/s either way, pops open and fades in 0.2 s. `collect_sparks` 6 little light sparks (`collect_spark`) fly out, mostly upward (50–140 px/s), arc and fall (`collect_spark_gravity` 650 px/s²), stretched a little along their flight, and fade over 0.35–0.6 s. `collected(definition, amount)` is emitted. A definition can also show a popup that rises and fades (`popup_text`, e.g. "+%d gold"); the gold coin has none (empty `popup_text`).
+- Sparks and popups (if any) draw `effect_z_above` (200) above the pickup's z, so above the player.
+- Everything is pooled: pickups, sparks, glows and flashes (`Sprite2D`), light flashes (`PointLight2D`) and popups (`Label`) are reused, never freed.
+
+## Scattering (test level)
+
+- `worldgen_test.gd` scatters coins after each world is generated, seeded by the world seed: one cluster per `columns_per_coin_cluster` (7) columns, each 1 to `max_coin_cluster` (3) coins 30 px apart.
+- Spots come from `GeneratedWorld.get_pickup_spots()`: the ground and the mesa tops that show above the ground in front, never on crate columns, one per column, and not within 2 columns of the spawn.
+- A coin draws at its surface's `stand_z` + 5: just behind a character standing on the same surface, and hidden by nearer terrain like a character would be.
+- The gold total lives in `worldgen_test.gd` (`_gold`) for now and is shown on the HUD's first line.
+
+## Not built yet
+
+Enemy drops (thrown out and landing), gems, a magnet or pickup range stat, sounds, where gold is kept and spent, loot tables.

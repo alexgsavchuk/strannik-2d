@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="GearDefinition" load_steps=5 format=3 uid="uid://b3k5gmxu3qull"]
+
+[ext_resource type="Script" uid="uid://do6cy502d7ut1" path="res://scripts/gear/gear_definition.gd" id="1"]
+[ext_resource type="Script" uid="uid://dholvvv35e71e" path="res://scripts/gear/gear_piece.gd" id="2"]
+[ext_resource type="Texture2D" uid="uid://dvh0ksi1qrrcn" path="res://assets/gear/backpack_small.png" id="3"]
+
+[sub_resource type="Resource" id="pack"]
+script = ExtResource("2")
+bone = &"Torso"
+texture = ExtResource("3")
+position = Vector2(22.85, -19.03)
+rotation_degrees = 90.0
+z_index = 65
+far_side = false
+hide_mode = 0
+
+[resource]
+script = ExtResource("1")
+display_name = "Small Backpack"
+slot = &"back"
+pieces = Array[ExtResource("2")]([SubResource("pack")])

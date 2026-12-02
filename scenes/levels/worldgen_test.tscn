@@ -1,0 +1,180 @@
+[gd_scene load_steps=36 format=3 uid="uid://bk2fibxthpsyn"]
+
+[ext_resource type="Script" uid="uid://dyadl6v5phfn3" path="res://scripts/world/worldgen_test.gd" id="1"]
+[ext_resource type="PackedScene" path="res://scenes/world/generated_world.tscn" id="2"]
+[ext_resource type="Script" uid="uid://dxc075ajyld8w" path="res://scripts/world/follow_camera.gd" id="3"]
+[ext_resource type="Script" uid="uid://bfwoblvw8pk3v" path="res://scripts/world/wind.gd" id="4"]
+[ext_resource type="PackedScene" path="res://scenes/ui/wind_panel.tscn" id="5"]
+[ext_resource type="Material" path="res://resources/world/bush_sway.tres" id="6"]
+[ext_resource type="Material" path="res://resources/world/tree_sway.tres" id="7"]
+[ext_resource type="Shader" uid="uid://f3bk4bumjsk6" path="res://assets/shaders/sky.gdshader" id="8"]
+[ext_resource type="Script" uid="uid://dj5y13cyqsk8l" path="res://scripts/world/day_night.gd" id="9"]
+[ext_resource type="Resource" path="res://resources/world/day_night_settings.tres" id="10"]
+[ext_resource type="Script" uid="uid://4chbgavf6bxc" path="res://scripts/world/atmosphere.gd" id="11"]
+[ext_resource type="Resource" uid="uid://celirdk01su71" path="res://resources/world/sky_cycle.tres" id="12"]
+[ext_resource type="PackedScene" path="res://scenes/ui/time_panel.tscn" id="13"]
+[ext_resource type="Shader" uid="uid://bqf02htdfvadb" path="res://assets/shaders/lens_flare.gdshader" id="14"]
+[ext_resource type="PackedScene" path="res://scenes/world/camera_vignette.tscn" id="15"]
+[ext_resource type="PackedScene" path="res://scenes/world/camera_color_filter.tscn" id="16"]
+[ext_resource type="PackedScene" path="res://scenes/characters/player.tscn" id="17"]
+[ext_resource type="PackedScene" path="res://scenes/world/camera_film_grain.tscn" id="18"]
+[ext_resource type="Script" uid="uid://c1d2sg6keod45" path="res://scripts/pickups/pickup_manager.gd" id="19"]
+[ext_resource type="Resource" path="res://resources/pickups/gold_coin.tres" id="20"]
+[ext_resource type="Script" uid="uid://bklm0b1257kgw" path="res://scripts/effects/dust_puffs.gd" id="21"]
+[ext_resource type="PackedScene" path="res://scenes/ui/filter_panel.tscn" id="22"]
+[ext_resource type="Script" path="res://scripts/world/plant_wobble.gd" id="23"]
+[ext_resource type="Script" uid="uid://dfps28rrosyiu" path="res://scripts/ui/interaction_hover.gd" id="24"]
+[ext_resource type="Texture2D" uid="uid://cur1y714678a8" path="res://assets/ui/cursors/cursor_arrow.svg" id="25"]
+[ext_resource type="Texture2D" uid="uid://jglfhbtt3806" path="res://assets/ui/cursors/cursor_hand.svg" id="26"]
+[ext_resource type="Texture2D" uid="uid://cmprp3mk5uwb6" path="res://assets/effects/smoke_puff_0.png" id="p0"]
+[ext_resource type="Texture2D" uid="uid://b5gd6t2draujk" path="res://assets/effects/smoke_puff_1.png" id="p1"]
+[ext_resource type="Texture2D" uid="uid://bqr4q3bytirmx" path="res://assets/effects/smoke_puff_2.png" id="p2"]
+[ext_resource type="Texture2D" uid="uid://cwt55j1vp2ji" path="res://assets/effects/smoke_puff_3.png" id="p3"]
+[ext_resource type="Texture2D" uid="uid://87udcsd1wkug" path="res://assets/effects/smoke_puff_4.png" id="p4"]
+
+[sub_resource type="ShaderMaterial" id="sky"]
+shader = ExtResource("8")
+shader_parameter/blend = 0.0
+shader_parameter/screen_size = Vector2(1920, 1080)
+shader_parameter/sun_position = Vector2(0.5, 0.2)
+shader_parameter/sun_color = Color(1, 1, 1, 1)
+shader_parameter/sun_visibility = 0.0
+shader_parameter/sun_radius = 46.0
+shader_parameter/star_amount = 0.0
+shader_parameter/flare_strength = 0.1
+shader_parameter/star_cell = 26.0
+shader_parameter/flicker_speed = 2.2
+
+[sub_resource type="ShaderMaterial" id="flare"]
+shader = ExtResource("14")
+shader_parameter/blend = 0.0
+shader_parameter/screen_size = Vector2(1920, 1080)
+shader_parameter/sun_position = Vector2(0.5, 0.2)
+shader_parameter/sun_color = Color(1, 1, 1, 1)
+shader_parameter/sun_visibility = 0.0
+shader_parameter/sun_radius = 46.0
+shader_parameter/flare_strength = 0.1
+
+[sub_resource type="Gradient" id="sun_gradient"]
+offsets = PackedFloat32Array(0, 0.25, 0.6, 1)
+colors = PackedColorArray(1, 1, 1, 1, 0.75, 0.75, 0.75, 1, 0.25, 0.25, 0.25, 1, 0, 0, 0, 1)
+
+[sub_resource type="GradientTexture2D" id="sun_texture"]
+gradient = SubResource("sun_gradient")
+width = 512
+height = 512
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[node name="WorldgenTest" type="Node2D"]
+script = ExtResource("1")
+coin = ExtResource("20")
+
+[node name="Background" type="CanvasLayer" parent="."]
+layer = -10
+
+[node name="Sky" type="ColorRect" parent="Background"]
+material = SubResource("sky")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="GeneratedWorld" parent="." instance=ExtResource("2")]
+
+[node name="Player" parent="." instance=ExtResource("17")]
+
+[node name="Pickups" type="Node2D" parent="." node_paths=PackedStringArray("collector")]
+script = ExtResource("19")
+collector = NodePath("../Player")
+
+[node name="Dust" type="Node2D" parent="."]
+script = ExtResource("21")
+textures = Array[Texture2D]([ExtResource("p0"), ExtResource("p1"), ExtResource("p2"), ExtResource("p3"), ExtResource("p4")])
+
+[node name="LensFlare" type="CanvasLayer" parent="."]
+
+[node name="Flare" type="ColorRect" parent="LensFlare"]
+material = SubResource("flare")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="DayNight" type="Node" parent="."]
+script = ExtResource("9")
+settings = ExtResource("10")
+
+[node name="WorldTint" type="CanvasModulate" parent="."]
+
+[node name="SunLight" type="PointLight2D" parent="."]
+texture = SubResource("sun_texture")
+
+[node name="Atmosphere" type="Node" parent="." node_paths=PackedStringArray("day_night", "sky", "world_tint", "sun_light", "flare")]
+script = ExtResource("11")
+day_night = NodePath("../DayNight")
+cycle = ExtResource("12")
+sky = NodePath("../Background/Sky")
+world_tint = NodePath("../WorldTint")
+sun_light = NodePath("../SunLight")
+flare = NodePath("../LensFlare/Flare")
+
+[node name="Wind" type="Node" parent="."]
+script = ExtResource("4")
+materials = Array[ShaderMaterial]([ExtResource("6"), ExtResource("7")])
+
+[node name="Camera" type="Camera2D" parent="." node_paths=PackedStringArray("target")]
+script = ExtResource("3")
+target = NodePath("../Player")
+
+[node name="CameraVignette" parent="Camera" instance=ExtResource("15")]
+
+[node name="CameraColorFilter" parent="Camera" instance=ExtResource("16")]
+
+[node name="CameraFilmGrain" parent="Camera" instance=ExtResource("18")]
+
+[node name="Hud" type="CanvasLayer" parent="."]
+layer = 10
+
+[node name="Info" type="Label" parent="Hud"]
+offset_left = 24.0
+offset_top = 20.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 22
+
+[node name="WindPanel" parent="Hud" node_paths=PackedStringArray("wind") instance=ExtResource("5")]
+offset_left = 24.0
+offset_top = 110.0
+wind = NodePath("../../Wind")
+
+[node name="TimePanel" parent="Hud" node_paths=PackedStringArray("day_night") instance=ExtResource("13")]
+offset_left = 24.0
+offset_top = 236.0
+day_night = NodePath("../../DayNight")
+
+[node name="FilterPanel" parent="Hud" node_paths=PackedStringArray("color_filter", "film_grain") instance=ExtResource("22")]
+offset_left = 24.0
+offset_top = 362.0
+color_filter = NodePath("../../Camera/CameraColorFilter/Filter")
+film_grain = NodePath("../../Camera/CameraFilmGrain/Grain")
+
+[node name="Tooltip" type="Label" parent="Hud"]
+visible = false
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 20
+text = "Bush"
+
+[node name="PlantWobble" type="Node" parent="." node_paths=PackedStringArray("world", "body")]
+script = ExtResource("23")
+world = NodePath("../GeneratedWorld")
+body = NodePath("../Player")
+
+[node name="InteractionHover" type="Node2D" parent="." node_paths=PackedStringArray("player", "tooltip")]
+script = ExtResource("24")
+player = NodePath("../Player")
+arrow_cursor = ExtResource("25")
+hand_cursor = ExtResource("26")
+tooltip = NodePath("../Hud/Tooltip")

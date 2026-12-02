@@ -1,0 +1,274 @@
+class_name PickupManager
+extends Node2D
+## Spawns, animates and collects pickups (gold coins, later gems). Everything it shows is
+## pooled: pickups, the sparks they burst into, and the optional popups.
+##
+## A pickup is collected instantly when it overlaps the [member collector] (the player):
+## it bursts into sparks, shows its popup if it has one, and emits [signal collected].
+
+signal collected(definition: PickupDefinition, amount: int)
+
+## The node that collects pickups (its origin at its feet).
+@export var collector: Node2D
+## Collection box around the collector: center offset from its feet, and half size (px).
+@export var collect_offset: Vector2 = Vector2(0.0, -75.0)
+@export var collect_extents: Vector2 = Vector2(34.0, 92.0)
+## Draw order of sparks and popups above the pickup they came from.
+@export var effect_z_above: int = 200
+@export_group("Popup")
+@export var popup_rise: float = 46.0
+@export var popup_time: float = 0.85
+@export var popup_font_size: int = 18
+
+var _pickups: Array[Pickup] = []
+var _sparks: Array[Dictionary] = []  # {sprite, kind, velocity, age, life, size, spin, gravity, alpha}
+var _lights: Array[Dictionary] = []  # {light, age, life, energy}
+var _popups: Array[Dictionary] = []  # {label, origin, age}
+var _rng := RandomNumberGenerator.new()
+
+
+func _ready() -> void:
+	_rng.randomize()
+
+
+## Puts a pickup at rest on [param rest_point] (a point on the ground), drawn at [param draw_z].
+func spawn(definition: PickupDefinition, rest_point: Vector2, draw_z: int = 0) -> Pickup:
+	var pickup: Pickup = null
+	for candidate: Pickup in _pickups:
+		if not candidate.active:
+			pickup = candidate
+			break
+	if pickup == null:
+		pickup = Pickup.new()
+		add_child(pickup)
+		_pickups.append(pickup)
+	pickup.setup(definition, rest_point, draw_z, _rng.randi())
+	return pickup
+
+
+## Removes every pickup lying in the world (e.g. before a new world is built).
+func clear() -> void:
+	for pickup: Pickup in _pickups:
+		if pickup.active:
+			pickup.release()
+
+
+func get_active_count() -> int:
+	var count: int = 0
+	for pickup: Pickup in _pickups:
+		count += 1 if pickup.active else 0
+	return count
+
+
+func _process(delta: float) -> void:
+	for pickup: Pickup in _pickups:
+		if pickup.active:
+			pickup.tick(delta)
+	_update_sparks(delta)
+	_update_lights(delta)
+	_update_popups(delta)
+
+
+func _physics_process(_delta: float) -> void:
+	if collector == null:
+		return
+	var box := Rect2(collector.global_position + collect_offset - collect_extents, collect_extents * 2.0)
+	for pickup: Pickup in _pickups:
+		if pickup.active and box.has_point(pickup.get_visual_position()):
+			_collect(pickup)
+
+
+func _collect(pickup: Pickup) -> void:
+	var definition: PickupDefinition = pickup.definition
+	var at: Vector2 = pickup.get_visual_position()
+	var draw_z: int = pickup.z_index + effect_z_above
+	pickup.release()
+	_burst(definition, at, draw_z)
+	_show_popup(definition, at, draw_z)
+	collected.emit(definition, definition.amount)
+
+
+# --- Sparks --------------------------------------------------------------------
+
+enum Kind { SPARK, FLASH, GLOW }
+
+
+func _burst(definition: PickupDefinition, at: Vector2, draw_z: int) -> void:
+	# A soft gold bloom and a brief light, then the flash, then the little sparks.
+	if definition.collect_glow_color.a > 0.0:
+		var glow: Dictionary = _spawn_spark(Pickup.gaussian_texture(), at, Vector2.ZERO, definition.collect_glow_time,
+			definition.collect_glow_radius * 2.0 / 128.0, draw_z - 1, Kind.GLOW)
+		var color: Color = definition.collect_glow_color
+		(glow.sprite as Sprite2D).self_modulate = Color(color.r, color.g, color.b, 1.0)
+		glow.alpha = color.a
+	if definition.collect_light_energy > 0.0:
+		_flash_light(at, definition.light_color, definition.collect_light_energy, definition.collect_light_radius,
+			definition.collect_glow_time)
+	if definition.collect_flash != null:
+		var flash: Dictionary = _spawn_spark(definition.collect_flash, at, Vector2.ZERO, definition.collect_flash_time,
+			definition.collect_flash_scale, draw_z, Kind.FLASH)
+		(flash.sprite as Sprite2D).rotation = _rng.randf() * TAU
+		flash.spin = _rng.randf_range(definition.collect_flash_spin.x, definition.collect_flash_spin.y) \
+			* (1.0 if _rng.randf() < 0.5 else -1.0)
+	if definition.collect_spark == null:
+		return
+	for i: int in definition.collect_sparks:
+		# Mostly upward, so they arc out and fall.
+		var angle: float = -PI * 0.5 + _rng.randf_range(-1.2, 1.2)
+		var speed: float = _rng.randf_range(definition.collect_spark_speed.x, definition.collect_spark_speed.y)
+		var spark: Dictionary = _spawn_spark(definition.collect_spark, at, Vector2.from_angle(angle) * speed,
+			_rng.randf_range(definition.collect_spark_time.x, definition.collect_spark_time.y),
+			_rng.randf_range(definition.collect_spark_scale.x, definition.collect_spark_scale.y), draw_z, Kind.SPARK)
+		spark.gravity = definition.collect_spark_gravity
+
+
+func _spawn_spark(texture: Texture2D, at: Vector2, velocity: Vector2, life: float, size: float,
+		draw_z: int, kind: Kind) -> Dictionary:
+	var spark: Dictionary = {}
+	for candidate: Dictionary in _sparks:
+		if not (candidate.sprite as Sprite2D).visible:
+			spark = candidate
+			break
+	if spark.is_empty():
+		var sprite := Sprite2D.new()
+		add_child(sprite)
+		spark = {"sprite": sprite}
+		_sparks.append(spark)
+	var sprite: Sprite2D = spark.sprite
+	sprite.texture = texture
+	sprite.global_position = at
+	sprite.rotation = 0.0
+	sprite.self_modulate = Color.WHITE
+	sprite.z_index = draw_z
+	sprite.visible = true
+	spark.kind = kind
+	spark.velocity = velocity
+	spark.age = 0.0
+	spark.life = life
+	spark.size = size
+	spark.spin = 0.0
+	spark.gravity = 0.0
+	spark.alpha = 1.0
+	_pose_spark(spark, 0.0)
+	return spark
+
+
+func _update_sparks(delta: float) -> void:
+	for spark: Dictionary in _sparks:
+		var sprite: Sprite2D = spark.sprite
+		if not sprite.visible:
+			continue
+		spark.age += delta
+		var t: float = spark.age / spark.life
+		if t >= 1.0:
+			sprite.visible = false
+			continue
+		if spark.kind == Kind.SPARK:
+			var velocity: Vector2 = (spark.velocity as Vector2) * exp(-1.5 * delta) + Vector2(0.0, float(spark.gravity) * delta)
+			spark.velocity = velocity
+			sprite.position += velocity * delta
+		else:
+			sprite.rotation += float(spark.spin) * delta
+		_pose_spark(spark, t)
+
+
+func _pose_spark(spark: Dictionary, t: float) -> void:
+	var sprite: Sprite2D = spark.sprite
+	var size: float = spark.size
+	match spark.kind:
+		Kind.FLASH:
+			# Pops open and fades fast, spinning.
+			sprite.scale = Vector2.ONE * size * lerpf(0.55, 1.0, minf(t * 3.0, 1.0))
+			sprite.modulate.a = 1.0 - smoothstep(0.25, 1.0, t)
+		Kind.GLOW:
+			# Blooms out quickly and fades.
+			sprite.scale = Vector2.ONE * size * lerpf(0.5, 1.2, 1.0 - pow(1.0 - t, 3.0))
+			sprite.modulate.a = float(spark.alpha) * minf(t / 0.12, 1.0) * (1.0 - smoothstep(0.2, 1.0, t))
+		Kind.SPARK:
+			# Stretched a little along the flight, shrinking and fading at the end.
+			var velocity: Vector2 = spark.velocity
+			sprite.rotation = velocity.angle()
+			var stretch: float = 1.0 + clampf(velocity.length() / 250.0, 0.0, 0.8)
+			sprite.scale = Vector2(stretch, 1.0) * size * lerpf(1.0, 0.6, t)
+			sprite.modulate.a = 1.0 - smoothstep(0.55, 1.0, t)
+
+
+func _flash_light(at: Vector2, color: Color, energy: float, radius: float, life: float) -> void:
+	var entry: Dictionary = {}
+	for candidate: Dictionary in _lights:
+		if not (candidate.light as PointLight2D).enabled:
+			entry = candidate
+			break
+	if entry.is_empty():
+		var light := PointLight2D.new()
+		light.texture = Pickup.gaussian_texture()
+		add_child(light)
+		entry = {"light": light}
+		_lights.append(entry)
+	var light: PointLight2D = entry.light
+	light.global_position = at
+	light.color = color
+	light.texture_scale = radius * 2.0 / light.texture.get_width()
+	light.energy = energy
+	light.enabled = true
+	entry.age = 0.0
+	entry.life = life
+	entry.energy = energy
+
+
+func _update_lights(delta: float) -> void:
+	for entry: Dictionary in _lights:
+		var light: PointLight2D = entry.light
+		if not light.enabled:
+			continue
+		entry.age += delta
+		var t: float = entry.age / entry.life
+		if t >= 1.0:
+			light.enabled = false
+			continue
+		light.energy = float(entry.energy) * minf(t / 0.1, 1.0) * (1.0 - smoothstep(0.15, 1.0, t))
+
+
+# --- Popups --------------------------------------------------------------------
+
+func _show_popup(definition: PickupDefinition, at: Vector2, draw_z: int) -> void:
+	if definition.popup_text.is_empty():
+		return
+	var popup: Dictionary = {}
+	for candidate: Dictionary in _popups:
+		if not (candidate.label as Label).visible:
+			popup = candidate
+			break
+	if popup.is_empty():
+		var label := Label.new()
+		label.add_theme_font_size_override(&"font_size", popup_font_size)
+		label.add_theme_constant_override(&"outline_size", 5)
+		label.add_theme_color_override(&"font_outline_color", Color(0.08, 0.05, 0.02))
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(label)
+		popup = {"label": label}
+		_popups.append(popup)
+	var label: Label = popup.label
+	label.text = definition.popup_text % definition.amount if definition.popup_text.contains("%d") else definition.popup_text
+	label.add_theme_color_override(&"font_color", definition.popup_color)
+	label.reset_size()
+	label.z_index = draw_z + 1
+	label.visible = true
+	popup.origin = at - Vector2(label.size.x * 0.5, label.size.y + 34.0)
+	popup.age = 0.0
+	label.position = popup.origin
+
+
+func _update_popups(delta: float) -> void:
+	for popup: Dictionary in _popups:
+		var label: Label = popup.label
+		if not label.visible:
+			continue
+		popup.age += delta
+		var t: float = popup.age / popup_time
+		if t >= 1.0:
+			label.visible = false
+			continue
+		label.position = (popup.origin as Vector2) + Vector2(0.0, -popup_rise * (1.0 - pow(1.0 - t, 2.0)))
+		label.modulate.a = 1.0 - smoothstep(0.55, 1.0, t)

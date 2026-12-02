@@ -8,17 +8,19 @@ _Ported from the 3D project (`strannik-2`) on 2026-12-01 and adapted for 2D. The
 
 - **Side-scrolling** view of a single play plane, with parallax layers in front and behind (see `overview.md`, 2.5D).
 - The camera follows the player with some **look-ahead toward the cursor**, so the player sees more in the direction they aim. **TBD:** how far; whether a hold-to-look-further key exists.
+- **Movement zoom** (decided 2026-12-02): the camera slowly zooms in while the player stands still, zooms out a little when walking and more when running.
+- **Melee zoom** (decided 2026-12-02): the camera eases out slowly during a melee wind-up and pops (a quick zoom in and back out, no shake) on the swing; heavy swings pop harder.
 - **Foreground occluders:** foreground parallax layers that would hide the player fade to semi-transparent (carried over from the 3D rule that props blocking the view fade).
 
 ## 2. Aiming (decided)
 
 - **Free 360° mouse aim:** the Strannik's arms (and head) rotate toward the cursor; guns fire toward the cursor.
-- A crosshair cursor replaces the system mouse pointer.
+- **Cursor** (decided 2026-12-02, replacing "a crosshair cursor"): a custom arrow cursor (white inside, black outline) replaces the system pointer, and becomes a hand over an interactable within reach. **TBD:** whether aiming a gun switches to a crosshair.
 - **TBD:** how controller aiming will work later (right stick).
 
 ## 3. Interaction (decided, adapted)
 
-Hovering the cursor over a nearby interactable (or standing next to it) highlights it with a white outline and shows its name as a tooltip above it. Corpses can be inspected the same way.
+Hovering the cursor over a nearby interactable (or standing next to it) highlights it and shows its name as a tooltip above it. For now (decided 2026-12-02) hovering within reach brightens it slightly and the cursor turns into a hand; the white outline and standing-next-to-it highlight are not built yet. Corpses can be inspected the same way.
 
 ## 4. Input (decided)
 
@@ -28,19 +30,28 @@ Mouse and keyboard first; controller support later. All input goes through input
 
 - **Guns** — core of the bullet-storm combat; mix of traditional and early-industrial firearms.
 - **Melee** — a real part of combat, not just a backup (blades, axes, etc.).
-- **Shield** — potentially; blocking or deflecting projectiles. **TBD:** confirm, and whether it occupies the off-hand.
+- **Shield** — held in the off (left) hand and raised toward the cursor to block (decided 2026-12-02). **TBD:** whether it deflects projectiles.
 - **Folk magic** — god-granted abilities tied to the faction/favor system (`factions.md`).
 - **Jetpack** — limited fuel; for horizontal and vertical traversal and in combat.
 
-**Weapon slots (carried over for now):** weapons sit on number keys (1 = sword, 2 = pistol); pressing a key equips that weapon, pressing it again unequips. One weapon in hand at a time.
+**Quick belt** (decided 2026-12-02, replaces "1 = sword, 2 = pistol, one weapon in hand at a time"): the number keys 1–0 are a quick belt whose contents the player chooses (weapons, shields, later guns). Pressing a slot draws its item; pressing it again puts it away. A one-handed weapon goes in the right hand and a shield in the left, and both can be out at once. For the prototype, 1 is a sword and 2 a shield.
+- **Drawing** (decided 2026-12-02): items come out of and go back into the backpack, with a reach-over-the-shoulder animation.
+- **Melee aim** (decided 2026-12-02): swings aim toward the cursor; blocking raises the shield toward it.
+- **Melee attacks** (decided 2026-12-02): a left click is a quick swing; holding left winds up a heavy swing, released on letting go. Holding right blocks with a shield; without a shield it does nothing (the sword-only parry was removed 2026-12-02). The player can't run while blocking or winding up. A carried sword keeps the arm from swinging much when moving.
 
-**TBD:** How many weapon slots; whether melee and guns can be used without swapping (e.g. a quick melee key); what a gun + melee + shield loadout looks like on the controls; how melee aims (toward the cursor, or the facing direction); jetpack flavor (e.g. steam/diesel early-industrial tech fits the setting), fuel refill rules, upgrades.
+**TBD:** Whether melee and guns can be used without swapping (e.g. a quick melee key); what a gun + melee + shield loadout looks like on the controls; jetpack flavor (e.g. steam/diesel early-industrial tech fits the setting), fuel refill rules, upgrades.
 
 ## 6. Platforming (decided: the game is a 2D platformer)
 
 Movement and traversal are a core part of play, not just getting from fight to fight.
 
-**TBD:** Move set (jump, double jump, wall jump, ledge grab, climbing, crouch, slide, dodge roll?); how the jetpack fits with jumping; one-way platforms and ladders; fall damage; how platforming challenges appear in a semi-random world (handcrafted set pieces vs. generated terrain).
+**One-way platforms** (decided 2026-12-01): they exist, as mesas behind the ground.
+
+**Walk and run** (decided 2026-12-02): walking is the default; holding Shift runs. A jump reaches about 2.5 tiles (two-row cliffs are jumpable, matching the generator's limit); releasing jump early gives a short hop. The widest generated gaps need a running jump.
+
+**Crouch** (decided 2026-12-02): holding S crouches. The character moves slower and is shorter while crouched (so it can later duck under fire), and can't stand up under a solid ceiling.
+
+**TBD:** Rest of the move set (double jump, wall jump, ledge grab, climbing, slide, dodge roll?); how the jetpack fits with jumping; ladders; fall damage; how platforming challenges appear in a semi-random world (handcrafted set pieces vs. generated terrain).
 
 ## 7. Combat feel (decided: intense, impactful, visceral)
 

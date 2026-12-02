@@ -2,15 +2,26 @@
 
 _Status tracking. Agents may tick items and add progress notes as work lands. Adding, removing or reprioritizing milestone items is a design change: propose it and wait for the user's approval._
 
-## Milestone 0: Prove the limb rig (do this first)
+## Proof of concept: procedural platform world (in progress, before Milestone 0)
+
+- [x] Seeded platform terrain from the test tileset (cliffs, gaps, crates, one-way mesas)
+- [x] Bushes and trees that sway in adjustable wind
+- [ ] Populate with characters
+
+_Progress note (2026-12-02): the test character (player) runs, jumps and looks around in the generated world; enemies not yet._
+
+_Progress note (2026-12-01): day/night cycle added early (blended skies, sun, stars, world tint, time controls). Also covers part of Milestone 1's "atmospheric lighting and a day/night cycle"._
+
+## Milestone 0: Prove the limb rig (do this first after the proof of concept)
 
 The limb-based character with gear layering is the riskiest new piece. Prove it before building on it.
 
-- [ ] Paint (or block out with placeholder shapes) one humanoid as separate limb sprites
-- [ ] Rig it with Skeleton2D / Bone2D; idle, run and jump animations
+- [x] Paint (or block out with placeholder shapes) one humanoid as separate limb sprites
+- [x] Rig it with Skeleton2D / Bone2D; idle, run and jump animations
 - [ ] Arms and head rotate toward the cursor on top of the run/jump animation (360° aim)
-- [ ] Facing flips left/right toward the cursor
-- [ ] Equip and unequip one overlay gear piece (e.g. a helmet or chest plate) from data
+  - _Progress note (2026-12-02): head and chest follow the cursor; arms wait for a weapon._
+- [x] Facing flips left/right toward the cursor
+- [x] Equip and unequip one overlay gear piece (e.g. a helmet or chest plate) from data
 - [ ] Ragdoll the rig on death, and sever one limb
 
 ## Milestone 1: Vertical slice
@@ -21,6 +32,7 @@ Prove it's fun:
 - [ ] Basic jetpack with limited fuel
 - [ ] Aiming and shooting (one hitscan weapon, one projectile weapon)
 - [ ] One melee attack
+  - _Progress note (2026-12-02): sword drawn from the backpack, quick and heavy swings toward the cursor, shield blocking; no hit detection or damage yet._
 - [ ] Pooled projectile system
 - [ ] Two or three enemy types with a simple state machine (start with Stalkers: gunners and sword-wielders)
 - [ ] Health, damage, death and respawn (with gore: blood that sticks to surfaces, gibs, dismemberment + gore toggle)

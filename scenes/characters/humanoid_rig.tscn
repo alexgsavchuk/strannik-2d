@@ -1,0 +1,233 @@
+[gd_scene load_steps=14 format=3]
+
+[ext_resource type="Script" path="res://scripts/characters/humanoid_rig.gd" id="1_g3b3b"]
+[ext_resource type="Texture2D" path="res://assets/characters/test_body/head.png" id="2_sktjf"]
+[ext_resource type="Texture2D" path="res://assets/characters/test_body/hand_left.png" id="3_kf5ou"]
+[ext_resource type="Texture2D" path="res://assets/characters/test_body/arm_left_lower.png" id="4_07aqk"]
+[ext_resource type="Texture2D" path="res://assets/characters/test_body/arm_left_upper.png" id="5_2jhi1"]
+[ext_resource type="Texture2D" path="res://assets/characters/test_body/hand_right.png" id="6_8v87p"]
+[ext_resource type="Texture2D" path="res://assets/characters/test_body/torso_bandit_1.png" id="7_kdlkb"]
+[ext_resource type="Texture2D" path="res://assets/characters/test_body/foot_right.png" id="8_4kwk3"]
+[ext_resource type="Texture2D" path="res://assets/characters/test_body/leg_right_lower.png" id="9_l3g8w"]
+[ext_resource type="Texture2D" path="res://assets/characters/test_body/leg_right_upper.png" id="10_wwq5w"]
+[ext_resource type="Texture2D" path="res://assets/characters/test_body/pelvis.png" id="11_hsjpg"]
+[ext_resource type="Script" path="res://scripts/gear/equipment.gd" id="eq1"]
+[ext_resource type="AnimationLibrary" path="res://resources/characters/humanoid_animations.tres" id="12_cidmf"]
+
+[node name="HumanoidRig" type="Node2D"]
+script = ExtResource("1_g3b3b")
+
+[node name="Skeleton" type="Skeleton2D" parent="."]
+
+[node name="Hip" type="Bone2D" parent="Skeleton"]
+position = Vector2(0, -73.1)
+rest = Transform2D(1, 0, 0, 1, 0, -73.1)
+auto_calculate_length_and_angle = false
+length = 20.0
+bone_angle = 0.0
+
+[node name="Torso" type="Bone2D" parent="Skeleton/Hip"]
+position = Vector2(0.02, 0.15)
+rotation = -1.5708
+rest = Transform2D(-4.37114e-08, -1, 1, -4.37114e-08, 0.02, 0.15)
+auto_calculate_length_and_angle = false
+length = 57.84
+bone_angle = 0.0
+
+[node name="Head" type="Bone2D" parent="Skeleton/Hip/Torso"]
+position = Vector2(57.66, -0.14)
+rest = Transform2D(1, 0, 0, 1, 57.66, -0.14)
+auto_calculate_length_and_angle = false
+length = 24.87
+bone_angle = 0.0
+
+[node name="HeadSprite" type="Sprite2D" parent="Skeleton/Hip/Torso/Head"]
+z_index = 120
+position = Vector2(14.72, 1.03)
+rotation = 1.5708
+texture = ExtResource("2_sktjf")
+
+[node name="UpperArmBack" type="Bone2D" parent="Skeleton/Hip/Torso"]
+position = Vector2(43.46, 6)
+rotation = 3.14159
+rest = Transform2D(-1, -8.74228e-08, 8.74228e-08, -1, 43.46, 6)
+auto_calculate_length_and_angle = false
+length = 30.6
+bone_angle = 0.0
+
+[node name="ForearmBack" type="Bone2D" parent="Skeleton/Hip/Torso/UpperArmBack"]
+position = Vector2(28.55, 0.31)
+rest = Transform2D(1, 0, 0, 1, 28.55, 0.31)
+auto_calculate_length_and_angle = false
+length = 22.43
+bone_angle = 0.0
+
+[node name="HandBack" type="Bone2D" parent="Skeleton/Hip/Torso/UpperArmBack/ForearmBack"]
+position = Vector2(24.3, -0.69)
+rest = Transform2D(1, 0, 0, 1, 24.3, -0.69)
+auto_calculate_length_and_angle = false
+length = 10.87
+bone_angle = 0.0
+
+[node name="HandBackSprite" type="Sprite2D" parent="Skeleton/Hip/Torso/UpperArmBack/ForearmBack/HandBack"]
+self_modulate = Color(0.74, 0.74, 0.78, 1)
+z_index = 10
+position = Vector2(4.65, -1.15)
+rotation = -1.5708
+texture = ExtResource("3_kf5ou")
+
+[node name="ForearmBackSprite" type="Sprite2D" parent="Skeleton/Hip/Torso/UpperArmBack/ForearmBack"]
+self_modulate = Color(0.74, 0.74, 0.78, 1)
+z_index = 20
+position = Vector2(11.89, 0.21)
+rotation = -1.5708
+texture = ExtResource("4_07aqk")
+
+[node name="UpperArmBackSprite" type="Sprite2D" parent="Skeleton/Hip/Torso/UpperArmBack"]
+self_modulate = Color(0.74, 0.74, 0.78, 1)
+z_index = 30
+position = Vector2(13.06, 0.61)
+rotation = -1.55963
+texture = ExtResource("5_2jhi1")
+
+[node name="UpperArmFront" type="Bone2D" parent="Skeleton/Hip/Torso"]
+position = Vector2(45.72, -14)
+rotation = 3.14159
+rest = Transform2D(-1, -8.74228e-08, 8.74228e-08, -1, 45.72, -14)
+auto_calculate_length_and_angle = false
+length = 32.64
+bone_angle = 0.0
+
+[node name="ForearmFront" type="Bone2D" parent="Skeleton/Hip/Torso/UpperArmFront"]
+position = Vector2(31.63, 0.36)
+rest = Transform2D(1, 0, 0, 1, 31.63, 0.36)
+auto_calculate_length_and_angle = false
+length = 22.78
+bone_angle = 0.0
+
+[node name="HandFront" type="Bone2D" parent="Skeleton/Hip/Torso/UpperArmFront/ForearmFront"]
+position = Vector2(22.78, 0)
+rest = Transform2D(1, 0, 0, 1, 22.78, 0)
+auto_calculate_length_and_angle = false
+length = 8.15
+bone_angle = 0.0
+
+[node name="HandFrontSprite" type="Sprite2D" parent="Skeleton/Hip/Torso/UpperArmFront/ForearmFront/HandFront"]
+z_index = 130
+position = Vector2(2.73, -1.74)
+rotation = -1.57062
+texture = ExtResource("6_8v87p")
+
+[node name="ForearmFrontSprite" type="Sprite2D" parent="Skeleton/Hip/Torso/UpperArmFront/ForearmFront"]
+z_index = 140
+position = Vector2(12.02, -0.4)
+rotation = -1.55579
+texture = ExtResource("4_07aqk")
+
+[node name="UpperArmFrontSprite" type="Sprite2D" parent="Skeleton/Hip/Torso/UpperArmFront"]
+z_index = 150
+position = Vector2(14.63, -0.36)
+rotation = -1.59157
+texture = ExtResource("5_2jhi1")
+
+[node name="TorsoSprite" type="Sprite2D" parent="Skeleton/Hip/Torso"]
+z_index = 110
+position = Vector2(32.81, -2.02)
+rotation = 1.5708
+texture = ExtResource("7_kdlkb")
+
+[node name="ThighBack" type="Bone2D" parent="Skeleton/Hip"]
+position = Vector2(1.5, 7.31)
+rotation = 1.5708
+rest = Transform2D(-4.37114e-08, 1, -1, -4.37114e-08, 1.5, 7.31)
+auto_calculate_length_and_angle = false
+length = 28.54
+bone_angle = 0.0
+
+[node name="ShinBack" type="Bone2D" parent="Skeleton/Hip/ThighBack"]
+position = Vector2(26.3, 0.31)
+rest = Transform2D(1, 0, 0, 1, 26.3, 0.31)
+auto_calculate_length_and_angle = false
+length = 28.75
+bone_angle = 0.0
+
+[node name="FootBack" type="Bone2D" parent="Skeleton/Hip/ThighBack/ShinBack"]
+position = Vector2(29.39, 0.21)
+rotation = -1.5708
+rest = Transform2D(-4.37114e-08, -1, 1, -4.37114e-08, 29.39, 0.21)
+auto_calculate_length_and_angle = false
+length = 17.25
+bone_angle = 0.0
+
+[node name="FootBackSprite" type="Sprite2D" parent="Skeleton/Hip/ThighBack/ShinBack/FootBack"]
+self_modulate = Color(0.74, 0.74, 0.78, 1)
+z_index = 40
+position = Vector2(7.96, -0.64)
+texture = ExtResource("8_4kwk3")
+
+[node name="ShinBackSprite" type="Sprite2D" parent="Skeleton/Hip/ThighBack/ShinBack"]
+self_modulate = Color(0.74, 0.74, 0.78, 1)
+z_index = 50
+position = Vector2(13.75, -0.24)
+rotation = -1.57062
+texture = ExtResource("9_l3g8w")
+
+[node name="ThighBackSprite" type="Sprite2D" parent="Skeleton/Hip/ThighBack"]
+self_modulate = Color(0.74, 0.74, 0.78, 1)
+z_index = 60
+position = Vector2(11.05, -0.42)
+rotation = -1.57062
+texture = ExtResource("10_wwq5w")
+
+[node name="ThighFront" type="Bone2D" parent="Skeleton/Hip"]
+position = Vector2(-11, 7.69)
+rotation = 1.5708
+rest = Transform2D(-4.37114e-08, 1, -1, -4.37114e-08, -11, 7.69)
+auto_calculate_length_and_angle = false
+length = 29.01
+bone_angle = 0.0
+
+[node name="ShinFront" type="Bone2D" parent="Skeleton/Hip/ThighFront"]
+position = Vector2(26.85, 0.26)
+rest = Transform2D(1, 0, 0, 1, 26.85, 0.26)
+auto_calculate_length_and_angle = false
+length = 28.54
+bone_angle = 0.0
+
+[node name="FootFront" type="Bone2D" parent="Skeleton/Hip/ThighFront/ShinFront"]
+position = Vector2(28.22, -1.72)
+rotation = -1.5708
+rest = Transform2D(-4.37114e-08, -1, 1, -4.37114e-08, 28.22, -1.72)
+auto_calculate_length_and_angle = false
+length = 17.75
+bone_angle = 0.0
+
+[node name="FootFrontSprite" type="Sprite2D" parent="Skeleton/Hip/ThighFront/ShinFront/FootFront"]
+z_index = 80
+position = Vector2(7.43, -0.66)
+texture = ExtResource("8_4kwk3")
+
+[node name="ShinFrontSprite" type="Sprite2D" parent="Skeleton/Hip/ThighFront/ShinFront"]
+z_index = 90
+position = Vector2(12.82, -0.07)
+rotation = -1.57062
+texture = ExtResource("9_l3g8w")
+
+[node name="ThighFrontSprite" type="Sprite2D" parent="Skeleton/Hip/ThighFront"]
+z_index = 100
+position = Vector2(10.68, -0.4)
+rotation = -1.56504
+texture = ExtResource("10_wwq5w")
+
+[node name="PelvisSprite" type="Sprite2D" parent="Skeleton/Hip"]
+z_index = 70
+position = Vector2(-3.05, 2.37)
+texture = ExtResource("11_hsjpg")
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+libraries = {
+&"humanoid": ExtResource("12_cidmf")
+}
+
+[node name="Equipment" type="Node" parent="."]
+script = ExtResource("eq1")

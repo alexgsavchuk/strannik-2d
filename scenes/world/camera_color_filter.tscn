@@ -1,0 +1,17 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Shader" path="res://assets/shaders/color_filter.gdshader" id="1"]
+
+[sub_resource type="ShaderMaterial" id="filter"]
+shader = ExtResource("1")
+shader_parameter/saturation = 0.8
+
+[node name="CameraColorFilter" type="CanvasLayer"]
+layer = 3
+
+[node name="Filter" type="ColorRect" parent="."]
+material = SubResource("filter")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2

@@ -1,0 +1,65 @@
+[gd_scene load_steps=18 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/generated_world.gd" id="1"]
+[ext_resource type="TileSet" path="res://resources/world/ground_tileset.tres" id="2"]
+[ext_resource type="Resource" path="res://resources/world/worldgen_test.tres" id="3"]
+[ext_resource type="PackedScene" path="res://scenes/world/crate.tscn" id="4"]
+[ext_resource type="Texture2D" path="res://assets/world/bush_01.png" id="5"]
+[ext_resource type="Texture2D" path="res://assets/world/bush_02.png" id="6"]
+[ext_resource type="Texture2D" path="res://assets/world/bush_03.png" id="7"]
+[ext_resource type="Texture2D" path="res://assets/world/bush_04.png" id="8"]
+[ext_resource type="Texture2D" path="res://assets/world/tree_01.png" id="9"]
+[ext_resource type="Texture2D" path="res://assets/world/tree_02.png" id="10"]
+[ext_resource type="Texture2D" path="res://assets/world/tree_03.png" id="11"]
+[ext_resource type="Texture2D" path="res://assets/world/tree_04.png" id="12"]
+[ext_resource type="Texture2D" path="res://assets/world/tree_05.png" id="13"]
+[ext_resource type="Texture2D" path="res://assets/world/tree_06.png" id="14"]
+[ext_resource type="Material" path="res://resources/world/bush_sway.tres" id="15"]
+[ext_resource type="Material" path="res://resources/world/tree_sway.tres" id="16"]
+[ext_resource type="Material" path="res://resources/world/depth_haze.tres" id="17"]
+
+[node name="GeneratedWorld" type="Node2D"]
+script = ExtResource("1")
+settings = ExtResource("3")
+crate_scene = ExtResource("4")
+bush_textures = Array[Texture2D]([ExtResource("5"), ExtResource("6"), ExtResource("7"), ExtResource("8")])
+tree_textures = Array[Texture2D]([ExtResource("9"), ExtResource("10"), ExtResource("11"), ExtResource("12"), ExtResource("13"), ExtResource("14")])
+bush_material = ExtResource("15")
+tree_material = ExtResource("16")
+haze_material = ExtResource("17")
+
+[node name="MesaTreesFar" type="Node2D" parent="."]
+
+[node name="MesasFar" type="TileMapLayer" parent="."]
+tile_set = ExtResource("2")
+rendering_quadrant_size = 4
+
+[node name="MesaBushesFar" type="Node2D" parent="."]
+
+[node name="MesaTreesNear" type="Node2D" parent="."]
+
+[node name="MesasNear" type="TileMapLayer" parent="."]
+tile_set = ExtResource("2")
+rendering_quadrant_size = 4
+
+[node name="MesaBushesNear" type="Node2D" parent="."]
+
+[node name="GroundTrees" type="Node2D" parent="."]
+
+[node name="Crates" type="Node2D" parent="."]
+
+[node name="Ground" type="TileMapLayer" parent="."]
+tile_set = ExtResource("2")
+rendering_quadrant_size = 4
+
+[node name="CornerFill" type="TileMapLayer" parent="."]
+tile_set = ExtResource("2")
+rendering_quadrant_size = 4
+collision_enabled = false
+
+[node name="Lips" type="TileMapLayer" parent="."]
+tile_set = ExtResource("2")
+rendering_quadrant_size = 4
+collision_enabled = false
+
+[node name="GroundBushes" type="Node2D" parent="."]

@@ -1,0 +1,12 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://assets/shaders/foliage_sway.gdshader" id="1"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/wind_force = 0.0
+shader_parameter/wind_phase = 0.0
+shader_parameter/lean_degrees = 6.0
+shader_parameter/rock_degrees = 5.0
+shader_parameter/sway_rate = 1.4
+shader_parameter/gust_frequency = 0.004

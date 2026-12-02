@@ -21,14 +21,19 @@ _New for the 2D project (2026-12-01)._
 - Equipping gear changes how the character looks, so loot is visible on the character.
 - Gear is data: each item defines which body slots it covers and which sprite goes on which bone.
 
+- **Gear can hide the body underneath** (decided 2026-12-01): a piece can layer on top, **partially hide** the body part beneath it, or **fully hide** it (e.g. a full helmet replacing the head sprite). Hiding the body is common, not an exception. Each gear piece's data says, per body part it covers, whether it layers, hides part of it, or hides it fully.
+
 **TBD:**
 - Gear slots (e.g. head, torso, arms, hands, legs, feet, back, cloak?), and whether one item can cover several.
-- Whether gear can **hide** the body part underneath (a full helmet replacing the head sprite) or only layer on top.
+- How partial hiding works for the artist: e.g. alternate cut-down body sprites (a "bare neck" head under an open helmet), or masking.
 - Whether enemies' gear can be **knocked off or destroyed** by hits (helmets flying off, armor breaking) — strong visceral feedback.
-- How dismemberment treats gear (does the armored arm come off with its armor?).
+- How dismemberment treats gear (does the armored arm come off with its armor?). If gear is knocked off, the body part it fully hid becomes visible again, so every hidden body part still needs a sprite.
 - Non-humanoid creatures (Leshy, serpents, Rusalki...): their own skeletons, or frame-by-frame animation where limbs don't fit.
 
 ## 3. Facing & body language
 
 - Characters face left or right (the whole rig flips). The player faces the cursor.
-- **TBD:** whether walking backwards while aiming behind is allowed (and animated), or the character turns around.
+- **Backtracking** (decided 2026-12-02): moving away from the cursor doesn't turn the character around. They keep facing the cursor and step backward, animated, at a slower speed.
+- **Falling** (decided 2026-12-02): the character raises his arms while falling, from a jump or off a ledge.
+- **Wall bounce** (decided 2026-12-02): running into a wall bounces the character back a little.
+- **Dust** (decided 2026-12-02): small puffs of dust rise from the feet on landing and with each step, stronger when running.

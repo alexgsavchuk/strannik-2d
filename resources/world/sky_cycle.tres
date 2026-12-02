@@ -1,0 +1,117 @@
+[gd_resource type="Resource" script_class="SkyCycle" load_steps=17 format=3 uid="uid://celirdk01su71"]
+
+[ext_resource type="Script" uid="uid://brwvc4h5seof5" path="res://scripts/world/sky_cycle.gd" id="1"]
+[ext_resource type="Script" uid="uid://bwua4ue1f7ssx" path="res://scripts/world/sky_keyframe.gd" id="2"]
+[ext_resource type="Texture2D" uid="uid://v0sep5tvv7u3" path="res://assets/sky/bkg_morning.png" id="3"]
+[ext_resource type="Texture2D" uid="uid://bemtpt7kbagsw" path="res://assets/sky/bkg_midday.png" id="4"]
+[ext_resource type="Texture2D" uid="uid://csnxjqb111ep8" path="res://assets/sky/bkg_dusk.png" id="5"]
+[ext_resource type="Texture2D" uid="uid://cwkjkgy5l8jy" path="res://assets/sky/bkg_night.png" id="6"]
+
+[sub_resource type="Resource" id="k0"]
+resource_name = "morning"
+script = ExtResource("2")
+progress = 0.06
+background = ExtResource("3")
+world_tint = Color(0.9, 0.88, 1, 1)
+sun_color = Color(1, 0.86, 0.66, 1)
+sun_energy = 0.4
+star_amount = 0.0
+
+[sub_resource type="Resource" id="k1"]
+resource_name = "morning"
+script = ExtResource("2")
+progress = 0.16
+background = ExtResource("3")
+world_tint = Color(0.94, 0.93, 1, 1)
+sun_color = Color(1, 0.93, 0.8, 1)
+sun_energy = 0.35
+star_amount = 0.0
+
+[sub_resource type="Resource" id="k2"]
+resource_name = "midday"
+script = ExtResource("2")
+progress = 0.34
+background = ExtResource("4")
+world_tint = Color(0.96, 0.99, 1, 1)
+sun_color = Color(1, 0.98, 0.9, 1)
+sun_energy = 0.25
+star_amount = 0.0
+
+[sub_resource type="Resource" id="k3"]
+resource_name = "midday"
+script = ExtResource("2")
+progress = 0.7
+background = ExtResource("4")
+world_tint = Color(0.97, 0.99, 1, 1)
+sun_color = Color(1, 0.97, 0.86, 1)
+sun_energy = 0.25
+star_amount = 0.0
+
+[sub_resource type="Resource" id="k4"]
+resource_name = "dusk"
+script = ExtResource("2")
+progress = 0.88
+background = ExtResource("5")
+world_tint = Color(1, 0.84, 0.66, 1)
+sun_color = Color(1, 0.66, 0.3, 1)
+sun_energy = 0.5
+star_amount = 0.0
+
+[sub_resource type="Resource" id="k5"]
+resource_name = "dusk"
+script = ExtResource("2")
+progress = 0.97
+background = ExtResource("5")
+world_tint = Color(0.9, 0.7, 0.56, 1)
+sun_color = Color(1, 0.5, 0.22, 1)
+sun_energy = 0.5
+star_amount = 0.0
+
+[sub_resource type="Resource" id="k6"]
+resource_name = "night"
+script = ExtResource("2")
+progress = 1.14
+background = ExtResource("6")
+world_tint = Color(0.6, 0.63, 0.85, 1)
+sun_color = Color(1, 0.45, 0.2, 1)
+sun_energy = 0.0
+star_amount = 0.45
+
+[sub_resource type="Resource" id="k7"]
+resource_name = "night"
+script = ExtResource("2")
+progress = 1.4
+background = ExtResource("6")
+world_tint = Color(0.56, 0.61, 0.85, 1)
+sun_color = Color(1, 0.5, 0.3, 1)
+sun_energy = 0.0
+star_amount = 1.0
+
+[sub_resource type="Resource" id="k8"]
+resource_name = "night"
+script = ExtResource("2")
+progress = 1.7
+background = ExtResource("6")
+world_tint = Color(0.56, 0.61, 0.85, 1)
+sun_color = Color(1, 0.7, 0.5, 1)
+sun_energy = 0.0
+star_amount = 1.0
+
+[sub_resource type="Resource" id="k9"]
+resource_name = "night"
+script = ExtResource("2")
+progress = 1.88
+background = ExtResource("6")
+world_tint = Color(0.62, 0.66, 0.88, 1)
+sun_color = Color(1, 0.75, 0.55, 1)
+sun_energy = 0.2
+star_amount = 0.4
+
+[resource]
+script = ExtResource("1")
+keyframes = Array[ExtResource("2")]([SubResource("k0"), SubResource("k1"), SubResource("k2"), SubResource("k3"), SubResource("k4"), SubResource("k5"), SubResource("k6"), SubResource("k7"), SubResource("k8"), SubResource("k9")])
+sun_start_x = 0.04
+sun_end_x = 0.96
+sun_horizon_y = 0.56
+sun_peak_y = 0.13
+sun_fade = 0.06
