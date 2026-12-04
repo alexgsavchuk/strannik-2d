@@ -4,7 +4,7 @@
 
 [sub_resource type="ShaderMaterial" id="grain"]
 shader = ExtResource("1")
-shader_parameter/strength = 0.06
+shader_parameter/strength = 0.03
 shader_parameter/grain_size = 1.6
 shader_parameter/frame_rate = 24.0
 shader_parameter/color_amount = 0.15

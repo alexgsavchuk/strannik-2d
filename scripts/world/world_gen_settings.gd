@@ -4,8 +4,11 @@ extends Resource
 
 @export_group("Extent")
 @export_range(40, 2000) var width: int = 240
-## Flat, hazard-free columns at each end of the world.
-@export_range(4, 40) var safe_columns: int = 10
+## Columns per world segment: the world is endless, made of segments added as the player
+## nears an end (see worldgen_test.gd).
+## Flat, hazard-free columns at each end of a segment, where it joins its neighbor (so a
+## join is twice this wide).
+@export_range(2, 40) var safe_columns: int = 4
 ## Highest (smallest) row the ground surface may reach.
 @export var min_row: int = -9
 ## Lowest (largest) row the ground surface may reach.
@@ -30,6 +33,20 @@ extends Resource
 @export_range(0.0, 10.0) var step_weight: float = 4.0
 @export_range(0.0, 10.0) var cliff_weight: float = 1.5
 @export_range(0.0, 10.0) var gap_weight: float = 1.5
+
+@export_group("Hills")
+## The ground's top is bent up and down into hills between its edges: cliffs, steps,
+## pit rims and the world's ends stay level (the bend fades out toward them), and so do
+## crate columns, so every jump the generator promises is unchanged. Highest rise and
+## deepest dip, in px (not tiles).
+@export_range(0.0, 64.0) var hill_height: float = 18.0
+@export_range(0.0, 64.0) var hill_dip: float = 6.0
+## Columns between random control heights (smaller = bumpier).
+@export_range(1.0, 12.0) var hill_period: float = 2.6
+## Columns over which the bend fades out toward an edge.
+@export_range(0.5, 6.0) var hill_taper: float = 1.5
+## Deepest sag (px) of mesa tops. They only sag, never rise, so they stay in jump reach.
+@export_range(0.0, 64.0) var mesa_sag: float = 10.0
 
 @export_group("Mesas")
 ## Chance per attempted spot of a one-way mesa behind the ground.

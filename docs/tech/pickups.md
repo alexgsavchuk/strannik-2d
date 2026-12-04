@@ -26,6 +26,7 @@ _Implementation notes. Agents keep this in sync with the code and may edit it fr
 - **Shimmer:** at random intervals (1.5–6 s), a white diagonal band sweeps across the coin in 0.35 s. The band is a child of the sprite, clipped to its shape (`clip_children`), and clipping is switched on only while it sweeps, since it costs an extra pass.
 - **Sparks:** at random intervals (1–4.5 s), one of the spark textures twinkles at a random point on the coin: grows and shrinks over 0.45 s, turning a little, at 0.35–0.7 scale.
 - **Hops:** at random intervals (1.2–5 s), it hops at 110–260 px/s (gravity 1100 px/s²), rebounds once with 35% of the landing speed, and squashes briefly on landing.
+- **Ground check:** whenever a pickup comes to rest (spawned, or landed from a hop or fall), `PickupManager` casts a ray down from its center (`GroundProbe.below`, the shared rule for everything dropped, also used by `Droppings`) on `ground_mask` (layer 1; one-way mesa tops count, the collector is excluded). If the ground is more than `ground_tolerance` (3 px) below its rest point (it was placed or hopped past an edge), `Pickup.drop_to()` moves the rest point down without moving the drawn coin, so it falls there with its hop gravity and rebound. It then draws at the new surface's `stand_z` + `surface_z_offset` (5). The first check waits `ground_check_delay` (0.2 s) after spawning, so a world built the same frame has its collision; with no hit (searching `max_drop` 4000 px) it stays put.
 
 ## Collecting
 
@@ -36,11 +37,12 @@ _Implementation notes. Agents keep this in sync with the code and may edit it fr
 
 ## Scattering (test level)
 
-- `worldgen_test.gd` scatters coins after each world is generated, seeded by the world seed: one cluster per `columns_per_coin_cluster` (7) columns, each 1 to `max_coin_cluster` (3) coins 30 px apart.
-- Spots come from `GeneratedWorld.get_pickup_spots()`: the ground and the mesa tops that show above the ground in front, never on crate columns, one per column, and not within 2 columns of the spawn.
+- `worldgen_test.gd` scatters coins on each world segment as it is added, seeded by that segment's seed: one cluster per `columns_per_coin_cluster` (7) columns, each 1 to `max_coin_cluster` (3) coins 30 px apart.
+- Spots come from `GeneratedWorld.get_pickup_spots()`: the ground and the mesa tops that show above the ground in front, never on crate columns, one per column, and not within 2 columns of the spawn (segment 0).
+- **Pool:** released pickups go on a free list that `spawn()` takes from (no search). **Far pickups:** `wake_near(x)` (every 20 ticks) hides pickups more than `awake_distance` (5000 px) from the player, and hidden ones aren't animated (their light goes off with them).
 - A coin draws at its surface's `stand_z` + 5: just behind a character standing on the same surface, and hidden by nearer terrain like a character would be.
 - The gold total lives in `worldgen_test.gd` (`_gold`) for now and is shown on the HUD's first line.
 
 ## Not built yet
 
-Enemy drops (thrown out and landing), gems, a magnet or pickup range stat, sounds, where gold is kept and spent, loot tables.
+Enemy drops (thrown out and landing), gems, a magnet or pickup range stat, where gold is spent. (Sounds: see `audio.md`. Item loot tables: `items.md`.)

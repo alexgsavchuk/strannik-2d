@@ -91,9 +91,9 @@ rotation = -1.55963
 texture = ExtResource("5_2jhi1")
 
 [node name="UpperArmFront" type="Bone2D" parent="Skeleton/Hip/Torso"]
-position = Vector2(45.72, -14)
+position = Vector2(45.72, -20)
 rotation = 3.14159
-rest = Transform2D(-1, -8.74228e-08, 8.74228e-08, -1, 45.72, -14)
+rest = Transform2D(-1, -8.74228e-08, 8.74228e-08, -1, 45.72, -20)
 auto_calculate_length_and_angle = false
 length = 32.64
 bone_angle = 0.0

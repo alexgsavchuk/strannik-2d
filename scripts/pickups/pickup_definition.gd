@@ -71,6 +71,18 @@ extends Resource
 @export var collect_spark_scale: Vector2 = Vector2(0.9, 1.5)
 @export var collect_spark_gravity: float = 650.0
 
+@export_group("Sound")
+## Played when collected.
+@export var collect_sound: AudioStream
+@export var collect_volume_db: float = -6.0
+## Played (only if on screen) when it lands from a hop, at this volume for a hard
+## landing and quieter for soft ones; landings slower than land_min_speed (px/s) are silent.
+@export var land_sound: AudioStream
+@export var land_volume_db: float = -24.0
+@export var land_min_speed: float = 120.0
+## Random pitch range for both, min and max.
+@export var sound_pitch: Vector2 = Vector2(0.96, 1.04)
+
 @export_group("Bounce")
 ## Random hops at random intervals (s, min and max), and their launch speed (px/s).
 @export var bounce_interval: Vector2 = Vector2(1.2, 5.0)

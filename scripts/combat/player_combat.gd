@@ -12,8 +12,17 @@ extends Node
 
 ## A swing started (for hit detection, sound and stamina later).
 signal swing_started(weapon: MeleeWeapon, heavy: bool)
+## A swing hit [param target] in front of the owner (something with a take_hit(hit) method), which has been
+## told already. For effects, camera and sound.
+signal hit_landed(target: Node2D, hit: MeleeHit)
+## During a swing, each tick: the blade (global grip and tip) and how far the tip moved
+## since the last tick. For things the blade brushes (bushes wobble).
+signal blade_swept(grip: Vector2, tip: Vector2, tip_motion: Vector2)
 signal item_drawn(item: HandItem)
 signal item_stowed(item: HandItem)
+
+## World tile size (px), for knockback given in tiles.
+const TILE_SIZE: float = 64.0
 
 enum Task { NONE, DRAW, STOW }
 enum Attack { NONE, WINDUP, PREP, SWING, RECOVER }
@@ -43,9 +52,17 @@ enum Attack { NONE, WINDUP, PREP, SWING, RECOVER }
 @export var heavy_windup_lean: float = -0.14
 @export var heavy_swing_lean: float = 0.3
 @export var quick_swing_lean: float = 0.1
+## Share of a carried item's pose given up to the falling arms (HumanoidRig) at full
+## raise, so a carrying arm rises with the other one.
+@export_range(0.0, 1.0) var carry_fall_release: float = 0.8
 ## An attack pressed this long (s) before a swing can start still happens (e.g. clicking
 ## again while the last swing recovers).
 @export var attack_buffer_time: float = 0.25
+
+@export_group("Hits")
+## Physics layers a swing can hit (characters). Bodies there with a take_hit(hit) method
+## are hit, once per swing each; the owner never.
+@export_flags_2d_physics var hit_mask: int = 2
 
 ## Per-hand state: what is held, its sprite, and any draw/stow in progress.
 class HandState:
@@ -73,6 +90,15 @@ var _swing_end: Vector3
 var _torso_from: float = 0.0
 var _block: float = 0.0
 var _attack_buffer: float = 0.0
+var _trail: SwingTrail
+var _shimmer: ItemShimmer
+var _rng := RandomNumberGenerator.new()
+## How far the current heavy swing was wound up (0..1), for its strength.
+var _charge: float = 0.0
+## The blade (global grip, tip) at the last sample of this swing (empty: none yet), and
+## who this swing has hit.
+var _last_blade := PackedVector2Array()
+var _hit_targets: Array = []
 
 @onready var _rig: HumanoidRig = get_node(^"../Rig")
 
@@ -80,10 +106,28 @@ var _attack_buffer: float = 0.0
 func _ready() -> void:
 	InputDefaults.ensure()
 	_rig.posed.connect(_on_rig_posed)
+	_rng.randomize()
+	_trail = SwingTrail.new()
+	_trail.name = "SwingTrail"
+	_rig.add_child(_trail)
 	for hand: HandItem.Hand in [HandItem.Hand.MAIN, HandItem.Hand.OFF]:
 		var state := HandState.new()
 		state.side = &"Front" if hand == HandItem.Hand.MAIN else &"Back"
 		_hands[hand] = state
+
+
+## The held weapon shimmers now and then (ItemShimmer, over the rig's painter).
+func _update_shimmer() -> void:
+	if _shimmer == null:
+		if _rig.painter == null:
+			return
+		_shimmer = ItemShimmer.new()
+		_shimmer.name = "ItemShimmer"
+		_shimmer.z_index = 1  # just above the character's parts
+		_rig.painter.add_child(_shimmer)
+	var main: HandState = _hands[HandItem.Hand.MAIN]
+	var weapon: MeleeWeapon = main.item as MeleeWeapon
+	_shimmer.target = main.sprite if weapon != null and weapon.shimmer and main.task == Task.NONE else null
 
 
 ## True while blocking or winding up a heavy swing: the owner shouldn't let the
@@ -233,13 +277,15 @@ func _pose_task(state: HandState) -> bool:
 
 
 func _carry_pose(item: HandItem, aim_center: float) -> Vector3:
-	# Carried items follow the aim a little.
-	return item.carry_pose + Vector3((aim_center - PI * 0.5) * 0.3, 0.0, 0.0)
+	# Carried items follow the aim a little, and shift by carry_move_offset when moving.
+	var motion: Vector2 = _rig.get_motion()
+	var moving: float = smoothstep(0.0, 1.0, motion.x) * lerpf(0.5, 1.0, motion.y)
+	return item.carry_pose + item.carry_move_offset * moving + Vector3((aim_center - PI * 0.5) * 0.3, 0.0, 0.0)
 
 
 func _pose_carry(state: HandState, aim_center: float) -> void:
 	state.pose = _carry_pose(state.item, aim_center)
-	state.weight = 1.0 - state.item.carry_arm_swing
+	state.weight = (1.0 - state.item.carry_arm_swing) * (1.0 - carry_fall_release * _rig.get_fall_arms(state.side))
 
 
 func _show_sprite(state: HandState) -> void:
@@ -289,6 +335,8 @@ func _update_shield_sprite(state: HandState) -> void:
 ## the aim (not following the hand's own angle). block_position is its offset from the hand
 ## in rig space.
 func _on_rig_posed() -> void:
+	_sample_trail()
+	_update_shimmer()
 	var off: HandState = _hands[HandItem.Hand.OFF]
 	if off.sprite == null or not (off.item is Shield) or _block <= 0.5:
 		return
@@ -341,11 +389,102 @@ func _recover_time() -> float:
 	return (weapon.heavy_recover_time if _heavy else weapon.quick_recover_time) if weapon != null else 0.2
 
 
+func _begin_swing(weapon: MeleeWeapon, heavy: bool) -> void:
+	_trail.z_index = weapon.z_index - 1
+	_trail.begin(weapon, _rng)
+	_last_blade = PackedVector2Array()
+	_hit_targets.clear()
+	swing_started.emit(weapon, heavy)
+
+
+## Feeds the swing trail where the blade is now (rig space): around the shoulder, from
+## the hand to the blade's far end.
+func _sample_trail() -> void:
+	var main: HandState = _hands[HandItem.Hand.MAIN]
+	if _attack != Attack.SWING or main.sprite == null or main.sprite.texture == null:
+		return
+	var to_rig: Transform2D = _rig.global_transform.affine_inverse()
+	var size: Vector2 = main.sprite.texture.get_size()
+	var half: Vector2 = Vector2(size.x * 0.5, 0.0) if size.x >= size.y else Vector2(0.0, size.y * 0.5)
+	var grip: Vector2 = to_rig * _rig.get_hand_bone(main.side).global_position
+	var end_a: Vector2 = to_rig * (main.sprite.global_transform * half)
+	var end_b: Vector2 = to_rig * (main.sprite.global_transform * -half)
+	var tip: Vector2 = end_a if end_a.distance_squared_to(grip) > end_b.distance_squared_to(grip) else end_b
+	_trail.add_sample(to_rig * _rig.get_upper_arm_bone(main.side).global_position, grip, tip)
+	_sweep_hits(_rig.global_transform * grip, _rig.global_transform * tip)
+
+
+## Hits whatever the blade passed through since the last sample: the area between the
+## blade then and now ([param grip] and [param tip] are global).
+func _sweep_hits(grip: Vector2, tip: Vector2) -> void:
+	var last: PackedVector2Array = _last_blade
+	_last_blade = PackedVector2Array([grip, tip])
+	if last.is_empty():
+		return
+	blade_swept.emit(grip, tip, tip - last[1])
+	var hull: PackedVector2Array = Geometry2D.convex_hull(PackedVector2Array([last[0], last[1], tip, grip]))
+	if hull.size() < 4:  # closed loop: a triangle at least
+		return
+	hull.remove_at(hull.size() - 1)
+	var shape := ConvexPolygonShape2D.new()
+	shape.points = hull
+	var query := PhysicsShapeQueryParameters2D.new()
+	query.shape = shape
+	query.collision_mask = hit_mask
+	var body: CollisionObject2D = get_parent() as CollisionObject2D
+	if body != null:
+		query.exclude = [body.get_rid()]
+	for result: Dictionary in _rig.get_world_2d().direct_space_state.intersect_shape(query, 16):
+		var target: Node2D = result.collider as Node2D
+		if target == null or _hit_targets.has(target) or not target.has_method(&"take_hit"):
+			continue
+		var hit: MeleeHit = _make_hit(target, grip, tip, tip - last[1])
+		if hit == null:
+			continue
+		_hit_targets.append(target)
+		target.call(&"take_hit", hit)
+		hit_landed.emit(target, hit)
+
+
+func _make_hit(target: Node2D, grip: Vector2, tip: Vector2, tip_motion: Vector2) -> MeleeHit:
+	var weapon: MeleeWeapon = _weapon()
+	var attacker: Node2D = get_parent() as Node2D
+	var hit := MeleeHit.new()
+	hit.attacker = attacker
+	hit.heavy = _heavy
+	var damage_scale: float = lerpf(weapon.heavy_damage_scale.x, weapon.heavy_damage_scale.y, _charge) if _heavy 		else weapon.quick_damage_scale
+	var variance: float = randf_range(1.0 - weapon.damage_variance, 1.0 + weapon.damage_variance)
+	hit.damage = maxi(roundi(weapon.base_damage * damage_scale * variance), 1)
+	hit.strength = lerpf(weapon.heavy_hit_strength.x, weapon.heavy_hit_strength.y, _charge) if _heavy 		else weapon.quick_hit_strength
+	# Where the blade meets the target's body: nearest points between the blade and the
+	# body's middle line, moved out to its surface.
+	var size: float = float(target.get(&"rig").size) if target.get(&"rig") != null else 1.0
+	var feet: Vector2 = target.global_position
+	var axis: PackedVector2Array = Geometry2D.get_closest_points_between_segments(grip, tip,
+		feet + Vector2(0.0, -150.0 * size), feet + Vector2(0.0, -20.0 * size))
+	if (axis[0].x - attacker.global_position.x) * float(_rig.facing) <= 0.0:
+		return null  # the blade met it behind the attacker (the swing's start, over his head)
+	hit.point = axis[1] + (axis[0] - axis[1]).limit_length(16.0 * size)
+	# Away from the attacker (the way he faces, for one standing right on him), tilted the
+	# way the blade was moving.
+	var away: float = signf(feet.x - attacker.global_position.x)
+	if absf(feet.x - attacker.global_position.x) < 20.0:
+		away = float(_rig.facing)
+	var swing: Vector2 = tip_motion.normalized() if tip_motion.length() > 0.1 else Vector2.ZERO
+	hit.direction = Vector2(away, clampf(swing.y, -0.8, 0.8)).normalized()
+	var tiles: float = lerpf(weapon.heavy_knockback.x, weapon.heavy_knockback.y, _charge) if _heavy 		else weapon.quick_knockback
+	hit.knockback_distance = tiles * TILE_SIZE * away
+	# A downward slash lifts less.
+	hit.knockback_lift = weapon.knockback_lift * (1.0 - 0.4 * maxf(swing.y, 0.0))
+	return hit
+
+
 ## Poses the sword arm for the current attack phase; returns the chest lean.
 func _pose_attack(main: HandState, aim_center: float, delta: float) -> float:
 	var weapon: MeleeWeapon = _weapon()
 	if weapon == null:
 		_attack = Attack.NONE
+		_trail.end()
 		return 0.0
 	_attack_time += delta
 	match _attack:
@@ -360,12 +499,13 @@ func _pose_attack(main: HandState, aim_center: float, delta: float) -> float:
 			var lean: float = lerpf(_torso_from, heavy_windup_lean, raise)
 			if not Input.is_action_pressed(&"attack"):
 				_heavy = _hold_time >= weapon.hold_threshold
+				_charge = clampf(_hold_time / maxf(weapon.heavy_charge_time, 0.001), 0.0, 1.0)
 				_attack = Attack.SWING if _heavy else Attack.PREP
 				_attack_time = 0.0
 				_swing_from = main.pose
 				_torso_from = lean
 				if _heavy:
-					swing_started.emit(weapon, true)
+					_begin_swing(weapon, true)
 			return lean
 		Attack.PREP:
 			# A quick click: cock the sword back briefly, then swing.
@@ -377,7 +517,7 @@ func _pose_attack(main: HandState, aim_center: float, delta: float) -> float:
 				_attack = Attack.SWING
 				_attack_time = 0.0
 				_swing_from = main.pose
-				swing_started.emit(weapon, false)
+				_begin_swing(weapon, false)
 			return _torso_from
 		Attack.SWING:
 			var duration: float = weapon.heavy_swing_time if _heavy else weapon.quick_swing_time
@@ -389,6 +529,7 @@ func _pose_attack(main: HandState, aim_center: float, delta: float) -> float:
 			main.weight = 1.0
 			var lean: float = lerpf(_torso_from, heavy_swing_lean if _heavy else quick_swing_lean, k)
 			if _attack_time >= duration:
+				_trail.end()
 				_attack = Attack.RECOVER
 				_attack_time = 0.0
 				_swing_end = main.pose

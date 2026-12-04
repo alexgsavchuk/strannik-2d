@@ -5,6 +5,10 @@ extends Node2D
 ##
 ## A pickup is collected instantly when it overlaps the [member collector] (the player):
 ## it bursts into sparks, shows its popup if it has one, and emits [signal collected].
+##
+## Each time a pickup comes to rest it checks the ground under its center
+## ([GroundProbe], the rule for everything dropped); if the ground is lower (it was placed
+## or hopped past an edge), it falls there.
 
 signal collected(definition: PickupDefinition, amount: int)
 
@@ -15,29 +19,49 @@ signal collected(definition: PickupDefinition, amount: int)
 @export var collect_extents: Vector2 = Vector2(34.0, 92.0)
 ## Draw order of sparks and popups above the pickup they came from.
 @export var effect_z_above: int = 200
+## See [method wake_near].
+@export var awake_distance: float = 5000.0
+@export_group("Ground")
+## Physics layers pickups rest on.
+@export_flags_2d_physics var ground_mask: int = 1
+## How far (px) below its rest point the ground may be before it falls, and the
+## longest drop searched.
+@export var ground_tolerance: float = 3.0
+@export var max_drop: float = 4000.0
+## Draw order above the surface it falls onto (that surface's "stand_z" metadata).
+@export var surface_z_offset: int = 5
+## Seconds after spawning before the first check, so a freshly built world's
+## collision is in place.
+@export var ground_check_delay: float = 0.2
 @export_group("Popup")
 @export var popup_rise: float = 46.0
 @export var popup_time: float = 0.85
 @export var popup_font_size: int = 18
 
 var _pickups: Array[Pickup] = []
+## Released pickups, ready for reuse.
+var _free: Array[Pickup] = []
 var _sparks: Array[Dictionary] = []  # {sprite, kind, velocity, age, life, size, spin, gravity, alpha}
 var _lights: Array[Dictionary] = []  # {light, age, life, energy}
 var _popups: Array[Dictionary] = []  # {label, origin, age}
 var _rng := RandomNumberGenerator.new()
+var _sounds: SoundPool
 
 
 func _ready() -> void:
 	_rng.randomize()
+	_sounds = SoundPool.new()
+	_sounds.name = "Sounds"
+	add_child(_sounds)
 
 
 ## Puts a pickup at rest on [param rest_point] (a point on the ground), drawn at [param draw_z].
 func spawn(definition: PickupDefinition, rest_point: Vector2, draw_z: int = 0) -> Pickup:
 	var pickup: Pickup = null
-	for candidate: Pickup in _pickups:
+	while pickup == null and not _free.is_empty():
+		var candidate: Pickup = _free.pop_back()
 		if not candidate.active:
 			pickup = candidate
-			break
 	if pickup == null:
 		pickup = Pickup.new()
 		add_child(pickup)
@@ -51,6 +75,7 @@ func clear() -> void:
 	for pickup: Pickup in _pickups:
 		if pickup.active:
 			pickup.release()
+			_free.append(pickup)
 
 
 func get_active_count() -> int:
@@ -60,16 +85,28 @@ func get_active_count() -> int:
 	return count
 
 
-func _process(delta: float) -> void:
+## Pickups farther than awake_distance (px along x) from [param x] (global) are hidden and
+## not animated (their light off), so an endless world's far segments cost nothing.
+func wake_near(x: float) -> void:
 	for pickup: Pickup in _pickups:
 		if pickup.active:
+			pickup.visible = absf(pickup.global_position.x - x) < awake_distance
+
+
+func _process(delta: float) -> void:
+	for pickup: Pickup in _pickups:
+		if pickup.active and pickup.visible:
 			pickup.tick(delta)
+			if pickup.landed_speed > 0.0:
+				_play_land_sound(pickup)
+				pickup.landed_speed = 0.0
 	_update_sparks(delta)
 	_update_lights(delta)
 	_update_popups(delta)
 
 
 func _physics_process(_delta: float) -> void:
+	_check_ground()
 	if collector == null:
 		return
 	var box := Rect2(collector.global_position + collect_offset - collect_extents, collect_extents * 2.0)
@@ -78,14 +115,52 @@ func _physics_process(_delta: float) -> void:
 			_collect(pickup)
 
 
+## Lets resting pickups with nothing under their center fall to the ground below.
+func _check_ground() -> void:
+	var space: PhysicsDirectSpaceState2D = null
+	var exclude: Array[RID] = []
+	for pickup: Pickup in _pickups:
+		if not (pickup.active and pickup.needs_ground_check and pickup.is_resting()) 				or pickup.get_age() < ground_check_delay:
+			continue
+		pickup.needs_ground_check = false
+		if space == null:
+			space = get_world_2d().direct_space_state
+			if collector is CollisionObject2D:
+				exclude.append((collector as CollisionObject2D).get_rid())
+		var rest: Vector2 = pickup.get_rest_point()
+		var hit: Dictionary = GroundProbe.below(space, rest - Vector2(0.0, 6.0), max_drop + 6.0, ground_mask, exclude)
+		if hit.is_empty() or (hit.position as Vector2).y <= rest.y + ground_tolerance:
+			continue
+		pickup.drop_to((hit.position as Vector2).y)
+		pickup.z_index = int(hit.stand_z) + surface_z_offset
+
+
 func _collect(pickup: Pickup) -> void:
 	var definition: PickupDefinition = pickup.definition
 	var at: Vector2 = pickup.get_visual_position()
 	var draw_z: int = pickup.z_index + effect_z_above
 	pickup.release()
+	_free.append(pickup)
 	_burst(definition, at, draw_z)
 	_show_popup(definition, at, draw_z)
+	_sounds.play(definition.collect_sound, at, definition.collect_volume_db,
+		_rng.randf_range(definition.sound_pitch.x, definition.sound_pitch.y))
 	collected.emit(definition, definition.amount)
+
+
+## A soft sound when a pickup on screen lands from a hop: full land_volume_db for a hard
+## landing (the biggest hops, 300 px/s), quieter for smaller ones.
+func _play_land_sound(pickup: Pickup) -> void:
+	var definition: PickupDefinition = pickup.definition
+	if definition.land_sound == null or pickup.landed_speed < definition.land_min_speed:
+		return
+	var screen_point: Vector2 = get_canvas_transform() * pickup.get_visual_position()
+	if not get_viewport_rect().grow(-8.0).has_point(screen_point):
+		return
+	var loudness: float = clampf(pickup.landed_speed / 300.0, 0.15, 1.0)
+	_sounds.play(definition.land_sound, pickup.get_visual_position(),
+		definition.land_volume_db + linear_to_db(loudness),
+		_rng.randf_range(definition.sound_pitch.x, definition.sound_pitch.y))
 
 
 # --- Sparks --------------------------------------------------------------------

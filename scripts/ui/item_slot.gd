@@ -1,0 +1,116 @@
+class_name ItemSlot
+extends Control
+## One item on the HUD. As a slot (backpack, equipment) it is the item's 40 × 40 icon
+## with the stack count in its top-left corner; empty, it draws nothing, so the panel's
+## painted slot shows. As a row (the loot list) it is the icon followed by the item's
+## name and type line. Mouse presses and hovering go to the [GameHud] (see [ItemHand]).
+
+enum Kind { BACKPACK, EQUIPMENT, LOOT }
+
+signal hover_changed(slot: ItemSlot, inside: bool)
+signal pressed(slot: ItemSlot, event: InputEventMouseButton)
+
+## Icon size (texture px).
+const ICON: float = 40.0
+
+## Whether an item is on the cursor (all slots then show the grabbing hand).
+static var holding: bool = false
+## The item on the cursor, and the slot under it ([ItemHand] sets both). That slot, if
+## empty and able to take the item, is darkened to show where it would be dropped.
+static var held_item: ItemDefinition
+static var drop_target: ItemSlot
+## Darkening of an empty slot the held item would be dropped into.
+const DROP_SHADE := Color(0.0, 0.0, 0.0, 0.3)
+
+var kind: Kind = Kind.BACKPACK
+var stack: ItemStack
+## Its place in the inventory or list it shows.
+var index: int = -1
+## Equipment slot it shows (equipment panel only).
+var equip_slot: StringName = &""
+
+var _scale: float = 1.0
+var _row: bool = false
+var _hovered: bool = false
+var _count: Label
+var _name: Label
+var _type: Label
+
+
+## [param panel] supplies the text style; [param row] makes it a loot-list row
+## [param row_width] texture px wide.
+func setup(panel: HudPanel, slot_kind: Kind, row: bool = false, row_width: float = 0.0) -> void:
+	_scale = panel.ui_scale
+	kind = slot_kind
+	_row = row
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	custom_minimum_size = Vector2(row_width if row else ICON, ICON + (2.0 if row else 0.0)) * _scale
+	size = custom_minimum_size
+	_count = panel.make_label("", 10, true)
+	_count.add_theme_color_override(&"font_outline_color", Color.BLACK)
+	_count.add_theme_constant_override(&"outline_size", maxi(roundi(3.0 * _scale), 1))
+	_count.position = Vector2(3.0, 0.0) * _scale + (Vector2(0.0, 1.0) * _scale if row else Vector2.ZERO)
+	add_child(_count)
+	if row:
+		_name = panel.make_label("", 12, true)
+		_name.position = Vector2(ICON + 8.0, 4.0) * _scale
+		_type = panel.make_label("", 11, false, Color(0.62, 0.6, 0.56))
+		_type.position = Vector2(ICON + 8.0, 21.0) * _scale
+		add_child(_name)
+		add_child(_type)
+	mouse_entered.connect(_on_mouse(true))
+	mouse_exited.connect(_on_mouse(false))
+	update_cursor()
+
+
+func set_stack(value: ItemStack) -> void:
+	stack = value
+	var item: ItemDefinition = stack.item if stack != null else null
+	_count.text = str(stack.count) if stack != null and stack.count > 1 else ""
+	if _row:
+		_name.text = item.display_name if item != null else ""
+		_type.text = item.get_type_line() if item != null else ""
+	update_cursor()
+	queue_redraw()
+
+
+## Pointing hand over an item, grabbing hand while one is held.
+func update_cursor() -> void:
+	if holding:
+		mouse_default_cursor_shape = Control.CURSOR_DRAG
+	else:
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if stack != null else Control.CURSOR_ARROW
+
+
+func _draw() -> void:
+	if _row and _hovered:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(1.0, 1.0, 1.0, 0.07))
+	if drop_target == self and stack == null and _takes(held_item):
+		draw_rect(Rect2(Vector2.ZERO, Vector2(ICON, ICON) * _scale), DROP_SHADE)
+	if stack == null or stack.item.icon == null:
+		return
+	var offset := Vector2(0.0, 1.0) * _scale if _row else Vector2.ZERO
+	draw_texture_rect(stack.item.icon, Rect2(offset, Vector2(ICON, ICON) * _scale), false,
+		Color(1.12, 1.12, 1.12) if _hovered and not holding else Color.WHITE)
+
+
+## Whether [param item] could be dropped here.
+func _takes(item: ItemDefinition) -> bool:
+	if item == null or kind == Kind.LOOT:
+		return false
+	return kind == Kind.BACKPACK or equip_slot in item.get_equip_slots()
+
+
+func _gui_input(event: InputEvent) -> void:
+	var button := event as InputEventMouseButton
+	if button != null:
+		if button.pressed:
+			pressed.emit(self, button)  # releases are caught by the ItemHand
+		accept_event()
+
+
+func _on_mouse(inside: bool) -> Callable:
+	return func() -> void:
+		_hovered = inside
+		queue_redraw()
+		hover_changed.emit(self, inside)

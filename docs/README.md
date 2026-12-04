@@ -24,8 +24,11 @@ Agents keep these in sync with the code and may edit them freely.
 |---|---|
 | `tech/architecture.md` | Engine settings, planned code layout, rendering, art pipeline, git/LFS |
 | `tech/world_generation.md` | World generation proof of concept: pieces, steps, tileset |
-| `tech/characters.md` | Limb rig, animations and blending, gear overlays, player controller, input actions, follow camera, smooth motion, footstep and landing dust |
-| `tech/combat.md` | Quick belt, drawing from the backpack, sword swings, blocking |
+| `tech/characters.md` | Limb rig, animations and blending, gear overlays, player controller, NPCs (bandits: spawning, wandering, idle acts), input actions, follow camera, smooth motion, footstep and landing dust |
+| `tech/combat.md` | Quick belt, drawing from the backpack, sword swings, blocking; melee hits, impact effects |
+| `tech/hud.md` | HUD windows: character frame, equipment, backpack, loot; opening, closing, dragging, no overlap |
+| `tech/items.md` | Item data (type, rarity, material, worth), inventories, the player's worn items and backpack, loot tables |
+| `tech/audio.md` | Sound pool, footstep sounds, coin sounds |
 | `tech/interaction.md` | Custom cursors, hovering interactables (bushes): highlight and tooltip |
 | `tech/pickups.md` | Gold coins: pickup data, spin/glow/shimmer/sparks/hops, collection, pools, scattering in the test level |
 | `tech/day_night.md` | Clock, sky, sun, stars, world tint, depth haze, lens flare, vignette, color filter, film grain, filter sliders, fireflies (off) |

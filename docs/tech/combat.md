@@ -2,7 +2,7 @@
 
 _Implementation notes. Agents keep this in sync with the code and may edit it freely. Design intent: `docs/design/combat.md`._
 
-**Status (2026-12-02):** prototype. The player draws a sword and a buckler from the backpack, swings (quick or heavy) and blocks. Swings don't hit anything yet: there are no enemies, hitboxes or damage.
+**Status (2026-12-04):** prototype. The player draws a sword and a buckler from the backpack, swings (quick or heavy) and blocks. Swings hit characters (bandits): damage, knockback, hit reactions, impact burst, damage numbers; bandits have health bars and die (placeholder death, see `characters.md`).
 
 **Try it:** run `scenes/levels/worldgen_test.tscn` (F6). 1 draws or puts away the sword, 2 the shield. Click the left mouse button for a quick swing; hold it to wind up, and release for a heavy swing. Hold the right mouse button to block.
 
@@ -11,10 +11,16 @@ _Implementation notes. Agents keep this in sync with the code and may edit it fr
 | File | Role |
 |---|---|
 | `scripts/combat/hand_item.gd` | `HandItem` resource: anything carried in a hand and kept on the quick belt. `hand` (MAIN = right, OFF = left), sprite placement on the hand bone, carry pose, `carry_arm_swing` |
-| `scripts/combat/melee_weapon.gd` | `MeleeWeapon` (a `HandItem`): wind-up and strike poses, timings and placeholder damage for quick and heavy swings |
+| `scripts/combat/melee_weapon.gd` | `MeleeWeapon` (a `HandItem`): wind-up and strike poses, timings, base damage and its multipliers, hit strength and knockback for quick and heavy swings |
 | `scripts/combat/shield.gd` | `Shield` (a `HandItem`): block texture and placement, block pose |
 | `resources/combat/sword_test.tres`, `buckler.tres` | The test sword (main hand) and buckler (off hand) |
 | `assets/weapons/` | `blade_test.png`, `buckler_hold.png` (inside, carried), `buckler_use.png` (face, blocking), from the old 2020 art |
+| `scripts/combat/melee_hit.gd` | `MeleeHit`: one hit (point, direction, strength 0..1, knockback distance and lift, heavy, damage, attacker) |
+| `scripts/effects/damage_numbers.gd` | `DamageNumbers` (node `DamageNumbers` in the test level): red floating damage numbers |
+| `scripts/ui/health_bar.gd` | `HealthBar`: the small bar over a hurt NPC's head |
+| `scripts/effects/impact_effects.gd`, `assets/effects/bullet_impact.png`, `impact_streak.png` | `ImpactEffects` (node `Impacts` in the test level): the burst where a hit lands |
+| `scripts/combat/swing_trail.gd` | `SwingTrail`: the fading trail behind a swung blade, built along its real path. Node `SwingTrail` under the rig, made by `PlayerCombat` |
+| `assets/effects/swing_trail.png`, `swing_trail_arc.png` | Trail strip (256×64: head → tail, inner → outer edge), unwrapped from the painted arc `swing_trail_arc.png` (a 137° ring, radii 70–147 px) |
 | `scripts/combat/player_combat.gd` | `PlayerCombat`: quick belt, drawing and stowing, swings, blocking. Node `Combat` in `player.tscn` |
 
 ## Quick belt
@@ -38,7 +44,8 @@ _Implementation notes. Agents keep this in sync with the code and may edit it fr
   - **Elbow:** + bends the forearm forward and up.
   - **Wrist:** + tips the blade back, − rolls it forward and down.
 - The rig applies overrides after the animation and mouse look, so they sit on top of walking, running and jumping. `HumanoidRig.torso_offset` adds chest lean.
-- **Carrying:** the item's `carry_pose`, tilted 30% toward the aim. The sword hangs at his side, hand a little behind the hip, blade angled down and forward (−0.2, 0.5, −0.95), clear of the ground through the walk; the buckler is held low in front (0.35, 1.0, 0), at 1.25× scale. It's blended over the animated arm with weight 1 − `carry_arm_swing`: the sword keeps 30% of the arm swing, the buckler 35%.
+- **Carrying:** the item's `carry_pose`, tilted 30% toward the aim. The sword hangs at his side, hand a little behind the hip, arm pulled back with the elbow bent, blade angled down and forward (−0.65, 0.95, −0.95). Moving adds `carry_move_offset` (half walking, all running; from `HumanoidRig.get_motion()`): the sword's (−0.3, 0.25, 0) pulls the arm further back and bends it more, keeping the blade's angle; the buckler is held low in front (0.35, 1.0, 0), at 1.25× scale. It's blended over the animated arm with weight 1 − `carry_arm_swing`: the sword keeps 30% of the arm swing, the buckler 35%.
+- **Falling while carrying:** the carry override's weight drops by `PlayerCombat.carry_fall_release` (0.8) × `HumanoidRig.get_fall_arms(side)`, so the carrying arm rises as he falls (an empty arm is already up from take-off).
 - `Combat` sits before `Rig` in the player scene, so its poses apply on the same physics tick.
 
 ## Swings (`MeleeWeapon`)
@@ -52,7 +59,27 @@ _Implementation notes. Agents keep this in sync with the code and may edit it fr
 
 - The wind-up starts on press and is one continuous motion (no plateau between quick and heavy). Strikes start at full speed and ease into the follow-through (ease-out cubic), so they snap.
 - Arcs are centered on the aim, so swings follow the cursor up and down. Releasing emits `swing_started(weapon, heavy)`, the hook for hit detection and sound later; the test level uses it for the camera's zoom pop. `get_windup()` (0..1 while winding up) drives the camera's slow ease-out.
+- **Trail:** during a swing, `PlayerCombat` samples the blade after each pose (`posed`): pivot = the front upper-arm bone, grip = the hand bone, tip = the end of the held sprite's long axis farther from the grip, all in rig space. `SwingTrail` keeps the last `trail_time` (0.1 s) of samples and draws a strip of quads (`draw_primitive`) between them, joined along arcs around the pivot (0.05 rad steps; swings move up to ~1 rad a tick), from `trail_inner` (30% from hand to tip) out to the tip. Texture x = age share (0 = the blade now, bright; 1 = tail), y = inner to outer. So it fits any swing's reach and arc (quick ~110°, heavy ~170°). Per swing, width, reach and strength vary randomly by `trail_jitter` (15%). `trail_color` white at alpha 0.34. When the swing ends it stops sampling and the tail catches up with the head over 0.1 s. It sits at the weapon's z − 1 inside the rig (moves and flips with him); the rig's `RigPainter` draws it in that place among the limbs, through `SwingTrail.paint(canvas)`, so the trail doesn't draw itself. All in `MeleeWeapon`'s Trail group; no texture = no trail.
 - An attack pressed up to 0.25 s early (`attack_buffer_time`) still happens, so fast clicking chains swings. A new swing can start once 35% of the recovery has passed.
+
+## Hits
+
+- **Detection:** while a swing is in its `SWING` phase, each tick after the rig poses (`_sweep_hits`, beside the trail sampling) `PlayerCombat` takes the area the blade swept since the last tick (convex hull of the grip and tip then and now, global) and queries it (`intersect_shape`, `hit_mask` = layer 2, characters; the owner excluded). Bodies there with a `take_hit(hit)` method are hit, each once per swing. A hit only counts where the blade meets the target in front of the attacker (so the start of the arc, over his head, doesn't hit someone standing behind or inside him).
+- **The hit (`_make_hit`):** `point` = where the blade passes nearest the target's middle line (feet −20 to −150 px, scaled by its size), moved out to its surface (16 px × size). Direction: away from the attacker (his facing, for a target within 20 px of him), tilted by the blade's motion (±0.8). Strength: `quick_hit_strength` 0.4; heavy `heavy_hit_strength` 0.7–1.0 by the wind-up reached. Knockback is a distance on flat ground (flight plus slide, for a target of the player's size): `quick_knockback` 0.5 tiles, `heavy_knockback` 1.2–2.0 tiles by the wind-up (`TILE_SIZE` 64 px), launched upward at `knockback_lift` 0.45 of the sideways speed; a downward slash lifts up to 40% less. All in `MeleeWeapon`'s Hits group.
+- **Damage (`MeleeWeapon` Damage group):** `base_damage` (the test sword: 10) × `quick_damage_scale` 1.0, or × `heavy_damage_scale` 1.6–2.5 by the wind-up; varied randomly by ±`damage_variance` (10%) and rounded to whole points (at least 1). So the sword deals 9–11 quick and up to 23–28 fully wound up.
+- `target.take_hit(hit)` is called, then `hit_landed(target, hit)` is emitted. The test level spawns the impact burst and a damage number (10 px above the point) on it, and pops the camera on every hit like a swing does (`zoom_pop(pop_quick_share)` for a quick hit, `zoom_pop(strength)` for a heavy one). During a swing `PlayerCombat` also emits `blade_swept(grip, tip, tip_motion)` each tick (bushes wobble from it). What a hit does to a body (health, knockback, reactions, death) is in `characters.md` ("Hit reactions", NPC `HURT`, "Health and death").
+
+## Damage numbers (`DamageNumbers.spawn(at, amount, heavy, direction)`)
+
+One `Node2D` draws all of them (`draw_string_outline` + `draw_string`, the default theme font), z 4000 absolute (over everything in the world). Text "−25" (a real minus sign). Red (0.92, 0.12, 0.08) with a dark outline (4 px); font size 15, heavy 19; pops in at 130% size and settles over the first 12% of its life. Thrown off the hit point like the impact sparks: 75% back toward the attacker (against the hit direction), 25% along it, at 70–170 px/s sideways and 260–360 px/s up, falling with 1100 px/s² gravity; fades from 50% of its 0.85 s life. Spawned 10 px above the hit point. At most 32 at once (the oldest dropped).
+
+## Impact effects (`ImpactEffects.spawn(at, direction, strength, draw_z)`)
+
+Pooled: `max_sprites` (160) `Sprite2D`s and `max_lights` (4) `PointLight2D`s made up front, reused oldest-first. Normal blending (additive washed out to white over the bright sky). Drawn at the target's depth + `z_above` (200), in front of it. Streaks and dots mostly fly back toward the attacker (out of the struck body): each picks the reverse of the hit direction, or (`along_hit_share` 25%) the hit direction itself. Everything scales with strength:
+- **Glow:** the gaussian texture (`Pickup.gaussian_texture()`), orange (1, 0.58, 0.18) at 60%, radius 40–85 px, blooming out and fading over 0.22 s; plus a brief orange light (energy 0.6–1.6, radius 170 px) fading with it.
+- **Flash:** `bullet_impact.png` (256 px), 30–55% size, random angle and slight spin, warm white, popping open and gone in 0.13 s.
+- **Streaks:** `impact_streak.png` (56×8), 5–16, flying at 700–1600 px/s within ±1.2 rad of their side's direction, slowing fast (drag 9/s), stretched by speed and thinning, gone in 0.06–0.14 s.
+- **Dots:** the coin sparks' `particle_spark_small.png`, white (untinted), 1–4, scale 0.5–0.85, 150–520 px/s arcing up and out to their side (±0.7 rad), falling with gravity (1500 px/s²), 0.2–0.45 s; stretched along their flight by at most 30%.
 
 ## Blocking
 
@@ -66,4 +93,4 @@ Added to `InputDefaults`: `quick_slot_1` … `quick_slot_10` (keys 1–9, 0), `a
 
 ## Not built yet
 
-Hit detection and damage, enemies to hit, sounds, swing trails, stamina, a shield actually stopping attacks, guns on the quick belt, a quick-belt HUD.
+Player health and death, enemy attacks, ragdolls (the bandit death is a placeholder), screen shake, hit sounds, blood, stamina, a shield actually stopping attacks, guns on the quick belt, a quick-belt HUD.

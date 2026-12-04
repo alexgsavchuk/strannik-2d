@@ -30,6 +30,9 @@ const BONES: Array[StringName] = [
 ]
 const HIP_X := 15
 const POSE_SIZE := 17
+## Hit reaction springs, in this order (see "Hit reactions").
+enum Spring { TORSO, HEAD, ARM_BACK, ARM_FRONT, FOREARM_BACK, FOREARM_FRONT }
+const HIT_FLASH_SHADER: Shader = preload("res://assets/shaders/hit_flash.gdshader")
 
 ## Ground velocity of the character, px/s.
 var velocity: Vector2 = Vector2.ZERO
@@ -41,6 +44,20 @@ var look_target: Vector2 = Vector2.ZERO
 var facing: int = 1
 ## Extra chest lean (rad, + = forward) on top of the animation, e.g. for sword swings.
 var torso_offset: float = 0.0
+## Overall scale of the character (1 = the rig's own size). Strides scale with it, so
+## feet stay planted; set it through [method PlayerController.set_body_size].
+var size: float = 1.0
+## Draws the rig as one canvas item (see [RigPainter]).
+var painter: RigPainter
+## The owner's gravity (px/s²), so free fall doesn't count as being shoved (hit reactions).
+var gravity: float = 2400.0
+## Knocked into the air by a hit: 0 = not, else the hit's strength (0..1), which sets how
+## hard the knocked-back pose is; [member knock_direction] is the way it flies (world x
+## sign). Set by the owner every tick. Replaces the raised jump/fall arms.
+var knocked: float = 0.0
+## Stops posing (a ragdoll moves the bones; see [Ragdoll]).
+var frozen: bool = false
+var knock_direction: float = 0.0
 
 @export_group("Facing and look")
 ## The cursor must be this far (px) past the character's center to turn around.
@@ -77,19 +94,67 @@ var torso_offset: float = 0.0
 @export var land_hard_speed: float = 1300.0
 
 @export_group("Falling arms")
-## While falling, both arms rise up and out (flailing a little). Downward speeds (px/s)
-## where they start rising and where they're fully up.
-@export var fall_arms_start_speed: float = 120.0
+## In the air the arms go up overhead, elbows bent (flailing a little): an empty arm
+## right away, an arm holding something as he falls. Vertical speeds (px/s, + = down)
+## where a holding arm starts rising (a little before the apex) and is fully up.
+@export var fall_arms_start_speed: float = -150.0
 @export var fall_arms_full_speed: float = 650.0
 ## Raised poses: shoulder (0 = down, + = forward, PI = straight up) and elbow bend, rad.
-@export var fall_arms_front: Vector2 = Vector2(1.7, 0.95)
-@export var fall_arms_back: Vector2 = Vector2(3.4, 0.5)
-## Rates (1/s) of raising the arms and dropping them on landing.
-@export var fall_arms_in_rate: float = 4.0
-@export var fall_arms_out_rate: float = 9.0
+@export var fall_arms_front: Vector2 = Vector2(2.6, 1.3)
+@export var fall_arms_back: Vector2 = Vector2(2.85, 1.15)
+## Smoothing (1/s) of raising the arms, and of dropping them on landing.
+@export var fall_arms_in_rate: float = 8.0
+@export var fall_arms_out_rate: float = 12.0
+## Smoothing (1/s) of an empty arm going up on take-off.
+@export var fall_arms_empty_in_rate: float = 12.0
 ## Flail: swing (rad) and speed (rad/s) of the arms while falling.
-@export var fall_arms_flail: float = 0.12
+@export var fall_arms_flail: float = 0.07
 @export var fall_arms_flail_speed: float = 9.0
+
+@export_group("Knocked back")
+## Flying from a hit, the body bends with the push (rad, at strength 0 and 1; pushed back,
+## it bends back) and the arms reach out in front: shoulder (rad, PI/2 = straight ahead)
+## per arm at strength 0 and 1, and elbow bend.
+@export var knock_lean: Vector2 = Vector2(0.1, 0.3)
+@export var knock_head: Vector2 = Vector2(0.06, 0.2)
+@export var knock_front_arm: Vector2 = Vector2(1.1, 1.45)
+@export var knock_back_arm: Vector2 = Vector2(0.9, 1.3)
+@export var knock_elbow: Vector2 = Vector2(0.15, 0.3)
+## Smoothing (1/s) into and out of the pose.
+## Each knock picks its own arm pose: shoulder and elbow offsets up to these (rad) either
+## way per arm, and the arms flail a little (swing in rad, speed range in rad/s).
+@export var knock_arm_random: float = 0.45
+@export var knock_elbow_random: float = 0.3
+@export var knock_flail: float = 0.16
+@export var knock_flail_speed: Vector2 = Vector2(9.0, 15.0)
+@export var knock_in_rate: float = 16.0
+@export var knock_out_rate: float = 7.0
+
+@export_group("Hit reactions")
+## Damped springs bend the body on top of the animation when hit: torso, head (whippier),
+## upper arms and forearms (looser), as (stiffness 1/s², damping ratio).
+@export var torso_spring: Vector2 = Vector2(170.0, 0.4)
+@export var head_spring: Vector2 = Vector2(240.0, 0.3)
+@export var arm_spring: Vector2 = Vector2(110.0, 0.28)
+@export var forearm_spring: Vector2 = Vector2(150.0, 0.3)
+## Kick (rad/s per unit of hit strength) given by a hit: the torso bends with the push,
+## the head snaps (more for high hits), the arms fling the other way.
+@export var hit_torso_kick: float = 7.0
+@export var hit_head_kick: Vector2 = Vector2(5.0, 17.0)  # low hit, head hit
+@export var hit_arm_kick: Vector2 = Vector2(8.0, 14.0)  # random range
+@export var hit_forearm_kick: Vector2 = Vector2(5.0, 12.0)
+## While reacting (after a hit, fading over react_time s), the springs also feel the
+## body's own acceleration (sliding to a stop, hitting a wall, landing): rad/s² per
+## px/s², forward/back and vertical. Accelerations are capped at react_max_accel.
+@export var react_time: float = 1.6
+@export var react_torso_gain: Vector2 = Vector2(0.018, 0.010)
+@export var react_head_gain: Vector2 = Vector2(0.026, 0.016)
+@export var react_arm_gain: Vector2 = Vector2(0.03, 0.012)
+@export var react_max_accel: float = 12000.0
+## White flash on a hit: color, how far toward it (1 = solid), and length (s).
+@export var flash_color: Color = Color(1.0, 1.0, 1.0)
+@export_range(0.0, 1.0) var flash_amount: float = 0.85
+@export var flash_time: float = 0.15
 
 @export_group("Landing bounce")
 ## Squash of the whole sprite (share of its height) on the hardest landing; it springs
@@ -111,7 +176,13 @@ var _run_weight: float = 0.0
 var _crouch: float = 0.0
 var _air: float = 0.0
 var _air_time: float = 0.0
-var _fall_arms: float = 0.0
+var _fall_arms: PackedFloat32Array = [0.0, 0.0]  # Back, Front
+var _knock: float = 0.0  # weight of the knocked-back pose
+var _knock_strength: float = 0.0
+var _knock_push: float = 0.0  # + = pushed the way it faces
+## Per knock, per arm (back, front): shoulder offset, elbow offset, flail speed, flail phase.
+var _knock_arms: Array[Vector4] = [Vector4.ZERO, Vector4.ZERO]
+var _knock_time: float = 0.0
 var _land_time: float = INF
 var _land_strength: float = 0.0
 var _look: float = 0.0
@@ -120,11 +191,29 @@ var _squash_velocity: float = 0.0
 var _arm_overrides: Dictionary = {}  # &"Front"/&"Back" -> [shoulder, elbow, wrist, weight]
 var _walk_speed: float = 130.0
 var _run_speed: float = 340.0
+var _spring_x := PackedFloat32Array([0, 0, 0, 0, 0, 0])
+var _spring_v := PackedFloat32Array([0, 0, 0, 0, 0, 0])
+var _react: float = 0.0
+var _last_velocity: Vector2 = Vector2.ZERO
+var _skip_accel: int = 0
+var _flash: float = 0.0
+var _flash_material: ShaderMaterial
 
 @onready var _player: AnimationPlayer = $AnimationPlayer
 
 
 func _ready() -> void:
+	# The painter draws every part; the sprites themselves stay hidden under the Skeleton.
+	$Skeleton.visible = false
+	painter = RigPainter.new()
+	painter.name = "Painter"
+	painter.z_index = RigPainter.RIG_Z
+	_flash_material = ShaderMaterial.new()
+	_flash_material.shader = HIT_FLASH_SHADER
+	_flash_material.set_shader_parameter(&"flash_color", flash_color)
+	painter.material = _flash_material
+	add_child(painter)
+	painter.setup(self)
 	for bone_name: StringName in BONES:
 		_bones.append(find_child(String(bone_name)) as Bone2D)
 	_rest = _current_pose()
@@ -154,16 +243,100 @@ func notify_landed(impact_speed: float) -> void:
 # Posed on physics ticks, right after the owner moves (children run after their parent),
 # so planted feet stay locked to the ground at any frame rate.
 func _physics_process(delta: float) -> void:
+	if frozen:
+		return
 	_update_facing()
 	var pose: PackedFloat32Array = _ground_pose(delta)
 	pose = _apply_air(pose, delta)
+	_update_knock(delta)
 	pose = _apply_fall_arms(pose, delta)
+	pose = _apply_knocked(pose)
 	pose = _apply_landing(pose, delta)
 	pose[1] += torso_offset
 	_apply_pose(pose)
 	_apply_look(delta)
 	_apply_arm_overrides()
+	_apply_reactions(delta)
 	posed.emit()
+
+
+func _process(delta: float) -> void:
+	if _flash > 0.0:
+		_flash = maxf(_flash - delta / maxf(flash_time, 0.001), 0.0)
+		# Holds near full for a moment, then fades.
+		_flash_material.set_shader_parameter(&"flash", smoothstep(0.0, 0.6, _flash) * flash_amount)
+
+
+## Flashes the character white ([member flash_color]) for [member flash_time].
+func flash() -> void:
+	_flash = 1.0
+	_flash_material.set_shader_parameter(&"flash", flash_amount)
+
+
+## Bends the body for a hit pushing along [param direction] (world, unit) with
+## [param strength] 0..1, landing at [param point] (world): the torso goes with the push,
+## the head snaps (harder the higher the hit), the arms fling the other way, the knees
+## give. For a while after, the body also reacts to its own motion (see Hit reactions).
+func react_to_hit(direction: Vector2, strength: float, point: Vector2) -> void:
+	var s: float = clampf(strength, 0.0, 1.5)
+	var push: float = direction.x * float(facing)  # + = pushed the way he faces
+	var height: float = clampf((global_position.y - point.y) / (173.0 * size), 0.0, 1.0)
+	var head_hit: float = smoothstep(0.6, 0.9, height)
+	_spring_v[Spring.TORSO] += (push * hit_torso_kick + maxf(direction.y, 0.0) * 4.0) * s
+	_spring_v[Spring.HEAD] += push * lerpf(hit_head_kick.x, hit_head_kick.y, head_hit) * s
+	for i: int in [Spring.ARM_BACK, Spring.ARM_FRONT]:
+		_spring_v[i] += -push * randf_range(hit_arm_kick.x, hit_arm_kick.y) * s
+	for i: int in [Spring.FOREARM_BACK, Spring.FOREARM_FRONT]:
+		_spring_v[i] += absf(push) * randf_range(hit_forearm_kick.x, hit_forearm_kick.y) * s
+	notify_bumped(s * (0.7 + 0.5 * maxf(direction.y, 0.0)))
+	_react = maxf(_react, 0.6 + 0.4 * minf(s, 1.0))
+	# The knockback that comes with the hit is a shove, not something the body leans into.
+	_skip_accel = 2
+
+
+## Steps the hit reaction springs and adds them to the bones (after everything else).
+func _apply_reactions(delta: float) -> void:
+	var accel: Vector2 = (velocity - _last_velocity) / maxf(delta, 0.0001)
+	_last_velocity = velocity
+	if not on_floor:
+		accel.y -= gravity  # falling freely isn't felt
+	if _skip_accel > 0:
+		_skip_accel -= 1
+		accel = Vector2.ZERO
+	accel = accel.limit_length(react_max_accel) * _react
+	var forward: float = accel.x * float(facing)
+	_react = maxf(_react - delta / maxf(react_time, 0.01), 0.0)
+	# Inertia: speeding up forward leaves the upper body behind; stopping a fall (or being
+	# pushed up) folds it forward.
+	var forces := PackedFloat32Array([
+		-forward * react_torso_gain.x - accel.y * react_torso_gain.y,
+		-forward * react_head_gain.x - accel.y * react_head_gain.y,
+		-forward * react_arm_gain.x + accel.y * react_arm_gain.y,
+		-forward * react_arm_gain.x * 0.85 + accel.y * react_arm_gain.y,
+		absf(forward) * react_arm_gain.x * 0.5, absf(forward) * react_arm_gain.x * 0.4,
+	])
+	var springs: Array[Vector2] = [torso_spring, head_spring, arm_spring, arm_spring, forearm_spring, forearm_spring]
+	var limits: Array[Vector2] = [Vector2(-0.8, 0.8), Vector2(-1.1, 1.1), Vector2(-2.2, 2.2), Vector2(-2.2, 2.2),
+		Vector2(-0.3, 1.6), Vector2(-0.3, 1.6)]
+	var active: bool = false
+	for i: int in _spring_x.size():
+		var k: float = springs[i].x
+		var c: float = 2.0 * springs[i].y * sqrt(k)
+		_spring_v[i] += (forces[i] - k * _spring_x[i] - c * _spring_v[i]) * delta
+		_spring_x[i] = clampf(_spring_x[i] + _spring_v[i] * delta, limits[i].x, limits[i].y)
+		active = active or absf(_spring_x[i]) > 0.0005 or absf(_spring_v[i]) > 0.0005
+	if not active:
+		return
+	# Torso and head: + leans forward. Arms: + swings forward (bone rotation the other way);
+	# forearms: + bends the elbow.
+	_bones[1].rotation += _spring_x[Spring.TORSO]
+	_bones[2].rotation += _spring_x[Spring.HEAD]
+	# Knocked back, the arms hold their reach in front: the springs only shake them a little.
+	var arm_share: float = 1.0 - 0.9 * _knock
+	_bones[BONES.find(&"UpperArmBack")].rotation -= _spring_x[Spring.ARM_BACK] * arm_share
+	_bones[BONES.find(&"UpperArmFront")].rotation -= _spring_x[Spring.ARM_FRONT] * arm_share
+	_bones[BONES.find(&"ForearmBack")].rotation -= _spring_x[Spring.FOREARM_BACK] * arm_share
+	_bones[BONES.find(&"ForearmFront")].rotation -= _spring_x[Spring.FOREARM_FRONT] * arm_share
 
 
 ## Poses an arm on top of the animation (for weapons, shields, reaching). [param side] is
@@ -185,6 +358,15 @@ func get_aim_angle() -> float:
 	return _look
 
 
+## How much the character is moving: x = stand (0) to moving (1), y = walk (0) to run (1).
+func get_motion() -> Vector2:
+	return Vector2(_move_weight, _run_weight)
+
+
+func get_upper_arm_bone(side: StringName) -> Bone2D:
+	return _bones[BONES.find(StringName("UpperArm" + side))]
+
+
 func get_hand_bone(side: StringName) -> Bone2D:
 	return _bones[BONES.find(StringName("Hand" + side))]
 
@@ -199,7 +381,7 @@ func _apply_arm_overrides() -> void:
 		var upper: Bone2D = _bones[BONES.find(StringName("UpperArm" + side))]
 		var forearm: Bone2D = _bones[BONES.find(StringName("Forearm" + side))]
 		var hand_index: int = BONES.find(StringName("Hand" + side))
-		upper.rotation = lerp_angle(upper.rotation, (PI * 0.5 - float(o[0])) - torso_world, weight)
+		upper.rotation = _lerp_upper_arm(upper.rotation, float(o[0]), torso_world, weight)
 		forearm.rotation = lerpf(forearm.rotation, -float(o[1]), weight)
 		_bones[hand_index].rotation = lerpf(_bones[hand_index].rotation, _rest[hand_index] - float(o[2]), weight)
 
@@ -210,7 +392,7 @@ func _update_facing() -> void:
 		facing = 1 if dx > 0.0 else -1
 	_update_bounce(get_physics_process_delta_time())
 	# Squash keeps roughly the same area: shorter and a little wider, from the feet.
-	scale = Vector2(float(facing) * (1.0 + 0.5 * _squash), 1.0 - _squash)
+	scale = Vector2(float(facing) * (1.0 + 0.5 * _squash), 1.0 - _squash) * size
 
 
 ## Damped spring: squash after a landing, overshoot into a slight stretch, settle.
@@ -237,7 +419,7 @@ func _ground_pose(delta: float) -> PackedFloat32Array:
 	stride = lerpf(stride, _meta(&"crouch_walk", &"stride", 70.0), crouch)
 	if on_floor:
 		var previous: float = _phase
-		_phase = fposmod(_phase + speed * delta / stride, 1.0)
+		_phase = fposmod(_phase + speed * delta / (stride * size), 1.0)
 		_check_footsteps(previous)
 	_idle_time += delta
 
@@ -280,28 +462,92 @@ func _apply_air(pose: PackedFloat32Array, delta: float) -> PackedFloat32Array:
 	if _air <= 0.0:
 		return pose
 	var t: float = clampf(inverse_lerp(-jump_rise_speed, jump_fall_speed, velocity.y), 0.0, 1.0)
-	return _blend(pose, _sample(&"jump", t * _length(&"jump")), smoothstep(0.0, 1.0, _air))
+	var ground: PackedFloat32Array = pose
+	pose = _blend(pose, _sample(&"jump", t * _length(&"jump")), smoothstep(0.0, 1.0, _air))
+	# The arms keep the ground pose; the falling arms raise them (one smooth motion).
+	for i: int in range(3, 9):  # UpperArmBack .. HandFront
+		pose[i] = ground[i]
+	return pose
 
 
-## Raises both arms while falling, from a jump or off a ledge.
+## Raises the arms in the air, from a jump or off a ledge. An empty arm (no arm
+## override, so not holding anything) goes up as soon as he is airborne; a holding arm
+## rises with the falling speed.
 func _apply_fall_arms(pose: PackedFloat32Array, delta: float) -> PackedFloat32Array:
-	var goal: float = 0.0
-	if not on_floor and _air_time > air_grace:
-		goal = smoothstep(fall_arms_start_speed, fall_arms_full_speed, velocity.y)
-	var rate: float = fall_arms_in_rate if goal > _fall_arms else fall_arms_out_rate
-	_fall_arms = move_toward(_fall_arms, goal, rate * delta)
-	if _fall_arms <= 0.0:
-		return pose
-	var w: float = smoothstep(0.0, 1.0, _fall_arms)
+	var airborne: bool = not on_floor and (_air_time > air_grace or velocity.y < -50.0)
+	var falling: float = smoothstep(fall_arms_start_speed, fall_arms_full_speed, velocity.y) if airborne else 0.0
 	var torso: float = pose[0] + pose[1]
 	var flail: float = sin(_idle_time * fall_arms_flail_speed) * fall_arms_flail
 	for side: int in 2:
+		var holding: bool = _arm_overrides.has(&"Back" if side == 0 else &"Front")
+		var goal: float = (falling if holding else (1.0 if airborne else 0.0)) * (1.0 - _knock)
+		# Eased follow, so there are no fixed-speed starts and stops.
+		var rate: float = fall_arms_out_rate if goal < _fall_arms[side] 			else (fall_arms_in_rate if holding else fall_arms_empty_in_rate)
+		_fall_arms[side] = lerpf(_fall_arms[side], goal, 1.0 - exp(-rate * delta))
+		if _fall_arms[side] < 0.001:
+			_fall_arms[side] = 0.0
+			continue
+		var w: float = _fall_arms[side]
 		var raised: Vector2 = fall_arms_back if side == 0 else fall_arms_front
 		var upper: int = 3 + side * 3
 		var shoulder: float = raised.x + (flail if side == 0 else -flail)
-		pose[upper] = lerp_angle(pose[upper], (PI * 0.5 - shoulder) - torso, w)
+		pose[upper] = _lerp_upper_arm(pose[upper], shoulder, torso, w)
 		pose[upper + 1] = lerpf(pose[upper + 1], -raised.y, w)
 	return pose
+
+
+func _update_knock(delta: float) -> void:
+	var goal: float = 1.0 if knocked > 0.0 else 0.0
+	if knocked > 0.0 and _knock < 0.05:
+		# A new knock: its own arm pose.
+		for side: int in 2:
+			_knock_arms[side] = Vector4(randf_range(-knock_arm_random, knock_arm_random),
+				randf_range(-knock_elbow_random, knock_elbow_random),
+				randf_range(knock_flail_speed.x, knock_flail_speed.y), randf() * TAU)
+	_knock_time += delta
+	if knocked > 0.0:
+		_knock_strength = knocked
+		if knock_direction != 0.0:
+			_knock_push = knock_direction * float(facing)
+	_knock = lerpf(_knock, goal, 1.0 - exp(-(knock_in_rate if goal > _knock else knock_out_rate) * delta))
+	if _knock < 0.001:
+		_knock = 0.0
+
+
+## Knocked into the air: the body bends with the push (back, when pushed away from where
+## it faces), head too, and both arms reach out in front, harder for a stronger hit.
+func _apply_knocked(pose: PackedFloat32Array) -> PackedFloat32Array:
+	if _knock <= 0.0:
+		return pose
+	var s: float = _knock_strength
+	var w: float = smoothstep(0.0, 1.0, _knock)
+	var push: float = _knock_push if _knock_push != 0.0 else -1.0
+	pose[1] += push * lerpf(knock_lean.x, knock_lean.y, s) * w
+	pose[2] += push * lerpf(knock_head.x, knock_head.y, s) * w
+	var torso: float = pose[0] + pose[1]
+	var elbow: float = lerpf(knock_elbow.x, knock_elbow.y, s)
+	for side: int in 2:
+		var upper: int = 3 + side * 3
+		var arm: Vector2 = knock_back_arm if side == 0 else knock_front_arm
+		var own: Vector4 = _knock_arms[side]
+		var flail: float = sin(_knock_time * own.z + own.w) * knock_flail
+		pose[upper] = _lerp_upper_arm(pose[upper], lerpf(arm.x, arm.y, s) + own.x + flail, torso, w)
+		pose[upper + 1] = lerpf(pose[upper + 1], -maxf(elbow + own.y + flail * 0.6, 0.0), w)
+	return pose
+
+
+## How much an arm ([param side] &"Front" or &"Back") is raised for a jump or fall, 0..1.
+func get_fall_arms(side: StringName) -> float:
+	return _fall_arms[1 if side == &"Front" else 0]
+
+
+## Blends an upper arm's rotation toward [param shoulder] (rig space, see
+## [method set_arm_override]) by [param weight]. Goes through the front: an arm hanging
+## behind him swings forward and up to a raised pose, never back over his head.
+static func _lerp_upper_arm(rotation: float, shoulder: float, torso: float, weight: float) -> float:
+	var current: float = wrapf(PI * 0.5 - rotation - torso, -PI * 0.5, PI * 1.5)
+	var target: float = wrapf(shoulder, -PI * 0.5, PI * 1.5)
+	return PI * 0.5 - lerpf(current, target, weight) - torso
 
 
 func _apply_landing(pose: PackedFloat32Array, delta: float) -> PackedFloat32Array:

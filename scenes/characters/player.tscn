@@ -1,18 +1,44 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=20 format=3]
 
 [ext_resource type="Script" path="res://scripts/characters/player_controller.gd" id="1"]
 [ext_resource type="PackedScene" path="res://scenes/characters/humanoid_rig.tscn" id="2"]
-[ext_resource type="Resource" path="res://resources/gear/belt_sash_green.tres" id="3"]
-[ext_resource type="Resource" path="res://resources/gear/backpack_small.tres" id="4"]
-[ext_resource type="Script" path="res://scripts/gear/gear_definition.gd" id="5"]
 [ext_resource type="Script" path="res://scripts/combat/player_combat.gd" id="6"]
 [ext_resource type="Resource" path="res://resources/combat/sword_test.tres" id="7"]
 [ext_resource type="Resource" path="res://resources/combat/buckler.tres" id="8"]
 [ext_resource type="Script" path="res://scripts/combat/hand_item.gd" id="9"]
+[ext_resource type="Script" path="res://scripts/items/player_inventory.gd" id="10"]
+[ext_resource type="Script" path="res://scripts/items/item_definition.gd" id="11"]
+[ext_resource type="Script" path="res://scripts/items/item_amount.gd" id="12"]
+[ext_resource type="Resource" path="res://resources/items/backpack_small.tres" id="13"]
+[ext_resource type="Resource" path="res://resources/items/belt_sash_green.tres" id="14"]
+[ext_resource type="Resource" path="res://resources/items/red_gem.tres" id="15"]
+[ext_resource type="Resource" path="res://resources/items/green_gem.tres" id="16"]
+[ext_resource type="Resource" path="res://resources/items/belt_sash_red.tres" id="17"]
+[ext_resource type="Resource" path="res://resources/items/iron_rounds_9mm.tres" id="18"]
 
 [sub_resource type="CapsuleShape2D" id="body"]
 radius = 16.0
 height = 150.0
+
+[sub_resource type="Resource" id="start_red_gems"]
+script = ExtResource("12")
+item = ExtResource("15")
+count = 17
+
+[sub_resource type="Resource" id="start_green_gems"]
+script = ExtResource("12")
+item = ExtResource("16")
+count = 9
+
+[sub_resource type="Resource" id="start_red_sash"]
+script = ExtResource("12")
+item = ExtResource("17")
+count = 1
+
+[sub_resource type="Resource" id="start_rounds"]
+script = ExtResource("12")
+item = ExtResource("18")
+count = 120
 
 [node name="Player" type="CharacterBody2D"]
 collision_layer = 2
@@ -29,5 +55,8 @@ quick_belt = Array[ExtResource("9")]([ExtResource("7"), ExtResource("8")])
 
 [node name="Rig" parent="." instance=ExtResource("2")]
 
-[node name="Equipment" parent="Rig" index="2"]
-starting_gear = Array[ExtResource("5")]([ExtResource("3"), ExtResource("4")])
+[node name="Inventory" type="Node" parent="." node_paths=PackedStringArray("equipment")]
+script = ExtResource("10")
+equipment = NodePath("../Rig/Equipment")
+starting_equipment = Array[ExtResource("11")]([ExtResource("13"), ExtResource("14")])
+starting_backpack = Array[ExtResource("12")]([SubResource("start_red_gems"), SubResource("start_green_gems"), SubResource("start_red_sash"), SubResource("start_rounds")])

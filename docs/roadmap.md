@@ -6,7 +6,9 @@ _Status tracking. Agents may tick items and add progress notes as work lands. Ad
 
 - [x] Seeded platform terrain from the test tileset (cliffs, gaps, crates, one-way mesas)
 - [x] Bushes and trees that sway in adjustable wind
-- [ ] Populate with characters
+- [x] Populate with characters
+
+_Progress note (2026-12-03): bandit NPCs (shared rig, own heads, no backpacks) appear in groups of 1–3 and wander near where they appear, pausing to look around, fidget, hop, squat and chat. Not hostile or hittable yet._
 
 _Progress note (2026-12-02): the test character (player) runs, jumps and looks around in the generated world; enemies not yet._
 

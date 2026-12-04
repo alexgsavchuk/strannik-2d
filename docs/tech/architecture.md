@@ -24,7 +24,7 @@ _Implementation notes. Agents keep this in sync with the code and may edit it fr
 | `scripts/pickups/` | Gold and gem pickups (built: `PickupDefinition`, `Pickup`, `PickupManager`, pooled; see `pickups.md`) |
 | `scripts/world/` | Lighting, day/night, parallax, generation, streaming |
 | `scripts/core/` | Shared helpers (e.g. `InputDefaults`) |
-| `scripts/effects/` | Small pooled visual effects (built: `DustPuffs` for footsteps and landings) |
+| `scripts/effects/` | Small pooled visual effects (built: `DustPuffs` for footsteps, landings and steam; `ImpactEffects`; `DamageNumbers`; `Droppings`) |
 | `scripts/ui/` | Cursor, hover and other UI behavior (built: `InteractionHover`; see `interaction.md`) |
 | `resources/` | Data `.tres` files (weapons, gear, loot tables, enemies, factions) |
 | `tools/` | Headless build scripts (e.g. baking the humanoid animations) |

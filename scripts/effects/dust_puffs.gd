@@ -5,6 +5,7 @@ extends Node2D
 ## (count, size, width, opacity, place, drift), so they read as loose dust hugging the
 ## ground rather than identical blobs. Pooled.
 ## Connect a [HumanoidRig]'s footstep and landed signals with [method watch].
+## [method puff_steam] makes the same puffs as faint steam (e.g. from droppings).
 
 ## Puff textures; each puff picks one.
 @export var textures: Array[Texture2D] = []
@@ -23,6 +24,20 @@ extends Node2D
 @export var land_scale: Vector2 = Vector2(0.4, 0.62)
 ## Sideways speed (px/s) of landing puffs at full strength.
 @export var land_spread_speed: float = 80.0
+@export_group("Steam")
+## Steam puffs: a paler, cooler tint, faint, small and narrow (taller than wide), rising
+## slowly with a sway and growing as they thin out.
+@export var steam_tint: Color = Color(0.86, 0.88, 0.9)
+@export var steam_alpha: Vector2 = Vector2(0.18, 0.3)
+@export var steam_scale: Vector2 = Vector2(0.13, 0.2)
+@export var steam_aspect: Vector2 = Vector2(0.55, 0.85)
+@export var steam_rise: Vector2 = Vector2(16.0, 30.0)
+@export var steam_life: Vector2 = Vector2(1.3, 2.3)
+@export var steam_growth: float = 2.6
+## Sideways sway (px/s) and its speed (rad/s).
+@export var steam_sway: float = 7.0
+@export var steam_sway_speed: float = 2.2
+
 @export_group("Randomness")
 ## Each puff's opacity and size are multiplied by a random factor in these ranges.
 @export var alpha_jitter: Vector2 = Vector2(0.5, 1.25)
@@ -81,9 +96,31 @@ func _on_landed(at: Vector2, strength: float, draw_z: int) -> void:
 			lerpf(land_scale.x, land_scale.y, t), lerpf(land_alpha.x, land_alpha.y, t), draw_z)
 
 
-func _spawn(at: Vector2, velocity: Vector2, size: float, alpha: float, draw_z: int) -> void:
-	if textures.is_empty():
+## One faint puff of steam rising from [param at] (world), drawn at z [param z] (e.g.
+## just over what it rises from). [param strength] 0..1 scales its opacity (steam dying
+## down).
+func puff_steam(at: Vector2, z: int, strength: float = 1.0) -> void:
+	var puff: Dictionary = _spawn(at + Vector2(_rng.randf_range(-4.0, 4.0), 0.0),
+		Vector2(_rng.randf_range(-4.0, 4.0), -_rng.randf_range(steam_rise.x, steam_rise.y)),
+		_rng.randf_range(steam_scale.x, steam_scale.y),
+		_rng.randf_range(steam_alpha.x, steam_alpha.y) * clampf(strength, 0.0, 1.0), z, false)
+	if puff.is_empty():
 		return
+	var sprite: Sprite2D = puff.sprite
+	sprite.global_position = at  # from its top, not sunk like dust
+	sprite.z_index = z
+	puff.alpha = _rng.randf_range(steam_alpha.x, steam_alpha.y) * clampf(strength, 0.0, 1.0)
+	puff.life = _rng.randf_range(steam_life.x, steam_life.y)
+	puff.aspect = _rng.randf_range(steam_aspect.x, steam_aspect.y)
+	puff.steam = true
+	puff.phase = _rng.randf() * TAU
+	_pose(puff, 0.0)
+
+
+func _spawn(at: Vector2, velocity: Vector2, size: float, alpha: float, draw_z: int,
+		may_front: bool = true) -> Dictionary:
+	if textures.is_empty():
+		return {}
 	var puff: Dictionary = {}
 	for candidate: Dictionary in _puffs:
 		if not (candidate.sprite as Sprite2D).visible:
@@ -103,7 +140,7 @@ func _spawn(at: Vector2, velocity: Vector2, size: float, alpha: float, draw_z: i
 	# Sits low: only a small part of it above the ground line.
 	sprite.global_position = at - Vector2(0.0, sprite.texture.get_height() * size * ground_offset)
 	sprite.rotation = _rng.randf_range(-0.25, 0.25)
-	var in_front: bool = _rng.randf() < front_share
+	var in_front: bool = may_front and _rng.randf() < front_share
 	sprite.z_index = draw_z + (z_front if in_front else z_behind)
 	if in_front:
 		alpha *= front_alpha
@@ -115,7 +152,10 @@ func _spawn(at: Vector2, velocity: Vector2, size: float, alpha: float, draw_z: i
 	puff.aspect = _rng.randf_range(aspect.x, aspect.y)
 	puff.alpha = alpha
 	puff.spin = _rng.randf_range(-0.3, 0.3)
+	puff.steam = false
+	puff.phase = 0.0
 	_pose(puff, 0.0)
+	return puff
 
 
 func _process(delta: float) -> void:
@@ -128,16 +168,24 @@ func _process(delta: float) -> void:
 		if t >= 1.0:
 			sprite.visible = false
 			continue
-		puff.velocity = (puff.velocity as Vector2) * exp(-3.0 * delta)
-		sprite.position += (puff.velocity as Vector2) * delta
+		if puff.steam:
+			# Keeps rising (slowing a little), swaying side to side.
+			puff.velocity = (puff.velocity as Vector2) * exp(-0.6 * delta)
+			var sway: float = sin(float(puff.age) * steam_sway_speed + float(puff.phase)) * steam_sway
+			sprite.position += ((puff.velocity as Vector2) + Vector2(sway, 0.0)) * delta
+		else:
+			puff.velocity = (puff.velocity as Vector2) * exp(-3.0 * delta)
+			sprite.position += (puff.velocity as Vector2) * delta
 		sprite.rotation += float(puff.spin) * delta
 		_pose(puff, t)
 
 
 func _pose(puff: Dictionary, t: float) -> void:
 	var sprite: Sprite2D = puff.sprite
-	var grow: float = float(puff.size) * lerpf(1.0, growth, 1.0 - pow(1.0 - t, 2.0))
+	var steam: bool = puff.get("steam", false)
+	var grow: float = float(puff.size) * lerpf(1.0, steam_growth if steam else growth, 1.0 - pow(1.0 - t, 2.0))
 	sprite.scale = Vector2(grow * float(puff.aspect), grow)
-	# Quick fade in, slow fade out.
-	var a: float = float(puff.alpha) * minf(t / 0.15, 1.0) * (1.0 - smoothstep(0.3, 1.0, t))
-	sprite.modulate = Color(tint.r, tint.g, tint.b, a)
+	# Quick fade in, slow fade out (steam fades in more gently).
+	var a: float = float(puff.alpha) * minf(t / (0.3 if steam else 0.15), 1.0) * (1.0 - smoothstep(0.3, 1.0, t))
+	var color: Color = steam_tint if steam else tint
+	sprite.modulate = Color(color.r, color.g, color.b, a)

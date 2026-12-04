@@ -1,6 +1,9 @@
 class_name WorldGenerator
 extends RefCounted
 ## Turns a seed and a [WorldGenSettings] into a [WorldLayout]. Deterministic, touches no nodes.
+## A layout is one segment of the endless world: it starts at [param start_row] and is flat
+## for safe_columns at both ends, so segments join seamlessly (see [method WorldLayout.mirrored]
+## for one joined on the left).
 
 enum Feature { FLAT, STEP, CLIFF, GAP }
 
@@ -14,7 +17,7 @@ var _layout: WorldLayout
 var _crate_columns: Dictionary[int, bool] = {}
 
 
-func generate(settings: WorldGenSettings, world_seed: int) -> WorldLayout:
+func generate(settings: WorldGenSettings, world_seed: int, start_row: int = 0) -> WorldLayout:
 	_settings = settings
 	_rng = RandomNumberGenerator.new()
 	_rng.seed = world_seed
@@ -23,7 +26,7 @@ func generate(settings: WorldGenSettings, world_seed: int) -> WorldLayout:
 	_layout.world_seed = world_seed
 	_layout.bottom_row = settings.bottom_row
 
-	_build_surface()
+	_build_surface(clampi(start_row, settings.min_row, settings.max_row))
 	_place_cliff_crates()
 	_place_decorative_crates()
 	_place_mesas()
@@ -31,13 +34,14 @@ func generate(settings: WorldGenSettings, world_seed: int) -> WorldLayout:
 		Vector2(_settings.bush_scale_min, _settings.bush_scale_max))
 	_place_plants(_layout.trees, _settings.tree_chance, _settings.mesa_tree_chance, _settings.tree_spacing,
 		Vector2(_settings.tree_scale_min, _settings.tree_scale_max))
+	_build_hills(world_seed)
 	return _layout
 
 
 # --- Terrain ---------------------------------------------------------------
 
-func _build_surface() -> void:
-	var row: int = 0
+func _build_surface(start_row: int) -> void:
+	var row: int = start_row
 	_append_columns(_settings.safe_columns, row)
 	# Room for the widest pit, the widest plateau and the end zone.
 	var reserve: int = _settings.max_gap_columns + _settings.plateau_max + _settings.safe_columns
@@ -147,7 +151,7 @@ func _plateaus() -> Array[Vector2i]:
 # --- Mesas -----------------------------------------------------------------
 
 func _place_mesas() -> void:
-	var column: int = _settings.safe_columns
+	var column: int = _settings.safe_columns + 2
 	var end: int = _layout.width() - _settings.safe_columns
 	while column < end:
 		var mesa: WorldLayout.Mesa = null
@@ -170,7 +174,7 @@ func _mesa_width() -> int:
 ## Returns null where it would cross a pit, crowd the ground, or be out of reach.
 func _try_mesa(first: int, mesa_width: int, tier: int, base_row: int) -> WorldLayout.Mesa:
 	var last: int = first + mesa_width - 1
-	if last >= _layout.width() - _settings.safe_columns:
+	if first < _settings.safe_columns + 2 or last >= _layout.width() - _settings.safe_columns - 2:
 		return null
 	for other: WorldLayout.Mesa in _layout.mesas:
 		if other.tier == tier and first <= other.last_column() + 1 and other.first_column <= last + 1:
@@ -193,6 +197,69 @@ func _try_mesa(first: int, mesa_width: int, tier: int, base_row: int) -> WorldLa
 	mesa.tier = tier
 	_layout.mesas.append(mesa)
 	return mesa
+
+
+# --- Hills -----------------------------------------------------------------
+
+## Bends the ground and mesa tops into hills (see WorldGenSettings, Hills). Its own
+## random sequence, so the rest of a seed's world is the same with or without hills.
+func _build_hills(world_seed: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = world_seed * 31 + 7
+	var corners: int = _layout.width() + 1
+	# Edges: corners where the surface height changes (and the world's ends).
+	var edges: Array[int] = [0, corners - 1]
+	for c: int in range(1, corners - 1):
+		if _layout.surface[c - 1] != _layout.surface[c]:
+			edges.append(c)
+	var noise: PackedFloat32Array = _hill_noise(rng, corners)
+	_layout.ground_lift = PackedFloat32Array()
+	_layout.ground_lift.resize(corners)
+	for c: int in corners:
+		var n: float = noise[c] * _taper(c, edges)
+		_layout.ground_lift[c] = n * (_settings.hill_height if n > 0.0 else _settings.hill_dip)
+	# Crates stand level: both corners of a crate column get their average.
+	for column: int in _crate_columns:
+		var level: float = (_layout.ground_lift[column] + _layout.ground_lift[column + 1]) * 0.5
+		_layout.ground_lift[column] = level
+		_layout.ground_lift[column + 1] = level
+	# Mesa tops only sag, fading out at their ends.
+	_layout.mesa_lift.clear()
+	for tier: int in 2:
+		var lifts := PackedFloat32Array()
+		lifts.resize(corners)
+		_layout.mesa_lift.append(lifts)
+	var mesa_noise: PackedFloat32Array = _hill_noise(rng, corners)
+	for mesa: WorldLayout.Mesa in _layout.mesas:
+		var ends: Array[int] = [mesa.first_column, mesa.last_column() + 1]
+		for c: int in range(mesa.first_column, mesa.last_column() + 2):
+			var sag: float = (mesa_noise[c] * 0.5 + 0.5) * _taper(c, ends)
+			_layout.mesa_lift[mesa.tier][c] = -sag * _settings.mesa_sag
+
+
+## Smooth random values (-1..1) per corner: random heights every hill_period columns,
+## eased between.
+func _hill_noise(rng: RandomNumberGenerator, corners: int) -> PackedFloat32Array:
+	var period: float = maxf(_settings.hill_period, 1.0)
+	var phase: float = rng.randf() * period
+	var controls := PackedFloat32Array()
+	for i: int in ceili((corners + period) / period) + 2:
+		controls.append(rng.randf_range(-1.0, 1.0))
+	var result := PackedFloat32Array()
+	result.resize(corners)
+	for c: int in corners:
+		var t: float = (float(c) + phase) / period
+		var i: int = floori(t)
+		result[c] = lerpf(controls[i], controls[i + 1], smoothstep(0.0, 1.0, t - float(i)))
+	return result
+
+
+## 0 at an edge corner, rising to 1 hill_taper columns away from the nearest one.
+func _taper(corner: int, edges: Array[int]) -> float:
+	var nearest: int = 1 << 30
+	for edge: int in edges:
+		nearest = mini(nearest, absi(corner - edge))
+	return smoothstep(0.0, maxf(_settings.hill_taper, 0.01), float(nearest))
 
 
 # --- Plants ----------------------------------------------------------------

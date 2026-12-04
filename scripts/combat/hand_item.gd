@@ -23,3 +23,5 @@ enum Hand {
 @export_range(0.0, 1.0) var carry_arm_swing: float = 0.3
 ## Carry pose of the arm (see HumanoidRig.set_arm_override): shoulder, elbow, wrist (rad).
 @export var carry_pose: Vector3 = Vector3(0.5, 1.3, 0.2)
+## Added to the carry pose when moving: half of it walking, all of it running.
+@export var carry_move_offset: Vector3 = Vector3.ZERO

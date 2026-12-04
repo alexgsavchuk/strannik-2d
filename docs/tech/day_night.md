@@ -50,11 +50,11 @@ _Implementation notes. Agents keep this in sync with the code and may edit it fr
 
 ## Film grain
 
-`scenes/world/camera_film_grain.tscn` (shader `assets/shaders/film_grain.gdshader`), a `CanvasLayer` (layer 5) under the camera, above the color filter (layer 3) and vignette (layer 2), under the HUD (layer 10). Adds fine, flickering noise to everything below it, strongest in the midtones (like film) and lighter in deep shadow and highlights. Material parameters: `strength` 0.06 (20% of the 0.3 maximum), `grain_size` 1.6 screen px, `frame_rate` 24 new patterns/s, `color_amount` 0.15 (0 = colorless grain).
+`scenes/world/camera_film_grain.tscn` (shader `assets/shaders/film_grain.gdshader`), a `CanvasLayer` (layer 5) under the camera, above the color filter (layer 3) and vignette (layer 2), under the HUD (layer 10). Adds fine, flickering noise to everything below it, strongest in the midtones (like film) and lighter in deep shadow and highlights. Material parameters: `strength` 0.03 (10% of the 0.3 maximum), `grain_size` 1.6 screen px, `frame_rate` 24 new patterns/s, `color_amount` 0.15 (0 = colorless grain).
 
 ## Filter sliders
 
-`scenes/ui/filter_panel.tscn` (`FilterPanel`, `scripts/world/filter_panel.gd`) in the test level's HUD, under the time panel. Two sliders, 0 to 100%: **Desaturation** sets the color filter's `saturation` to 1 − value (100% = black and white), **Grain** sets the grain's `strength` to value × `max_grain_strength` 0.3 (the shader's upper limit). They start from the materials' values (20% each). Changes last until the level is reloaded.
+`scenes/ui/filter_panel.tscn` (`FilterPanel`, `scripts/world/filter_panel.gd`) in the test level's HUD, under the time panel. Two sliders, 0 to 100%: **Desaturation** sets the color filter's `saturation` to 1 − value (100% = black and white), **Grain** sets the grain's `strength` to value × `max_grain_strength` 0.3 (the shader's upper limit). They start from the materials' values (desaturation 20%, grain 10%). Changes last until the level is reloaded.
 
 ## Fireflies (removed from the level for now)
 

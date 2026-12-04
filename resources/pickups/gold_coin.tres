@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="PickupDefinition" load_steps=14 format=3]
+[gd_resource type="Resource" script_class="PickupDefinition" load_steps=15 format=3]
 
 [ext_resource type="Script" path="res://scripts/pickups/pickup_definition.gd" id="1"]
 [ext_resource type="Texture2D" path="res://assets/pickups/coin_spin_0.png" id="f0"]
@@ -13,6 +13,7 @@
 [ext_resource type="Texture2D" path="res://assets/pickups/spark_small.png" id="s1"]
 [ext_resource type="Texture2D" path="res://assets/effects/bullet_impact.png" id="c0"]
 [ext_resource type="Texture2D" path="res://assets/effects/particle_spark_small.png" id="c1"]
+[ext_resource type="AudioStream" path="res://assets/audio/pickups/484344__inspectorj__bike-bell-ding-single-01-01.wav" id="a0"]
 
 [resource]
 script = ExtResource("1")
@@ -25,3 +26,5 @@ frames_per_second = 10.0
 spark_textures = Array[Texture2D]([ExtResource("s0"), ExtResource("s1")])
 collect_flash = ExtResource("c0")
 collect_spark = ExtResource("c1")
+collect_sound = ExtResource("a0")
+land_sound = ExtResource("a0")

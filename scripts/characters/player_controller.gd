@@ -1,7 +1,9 @@
 class_name PlayerController
 extends CharacterBody2D
-## Moves the player (walk, run, backtrack, crouch, jump) and feeds the limb rig. The character
-## always faces the mouse; moving away from it backtracks at a slower speed.
+## Moves a character (walk, run, backtrack, crouch, jump) and feeds the limb rig: the player,
+## from input, and the base of AI characters ([NpcController] overrides [method _read_intent]
+## and [method get_look_point]). The character always faces its look point (the player:
+## the mouse); moving away from it backtracks at a slower speed.
 ##
 ## Walking is the default; holding run runs; holding crouch crouches.
 ## Actions: move_left, move_right, jump, run, crouch (see [InputDefaults]).
@@ -23,6 +25,9 @@ signal fell_out_of_world
 ## Running into a wall bounces the character back: the speed (px/s) that counts as
 ## running into it, the bounce back speed, a small hop (px/s), and how long (s) input
 ## is ignored while bouncing.
+## Off for now (set aside 2026-12-04: it got in the way of platforming); the code stays.
+## Characters knocked back by a hit recoil off walls either way (see Knockback).
+@export var wall_bounce_enabled: bool = false
 @export var wall_bounce_min_speed: float = 300.0
 @export var wall_bounce_speed: float = 130.0
 @export var wall_bounce_hop: float = 110.0
@@ -41,8 +46,28 @@ signal fell_out_of_world
 ## A jump pressed this long (s) before landing still happens.
 @export var jump_buffer: float = 0.12
 
+@export_group("Knockback")
+## Ground friction while knocked back (share of ground_friction): lower slides further.
+@export_range(0.05, 1.0) var knockback_friction: float = 0.45
+## Knocked into a wall, it recoils: back off at this share of the speed it hit with, with
+## a small hop (px/s) if on the ground, and the body jolts (a hit reaction). Slower than
+## knockback_wall_min_speed (px/s) it just stops.
+@export_range(0.0, 1.0) var knockback_wall_recoil: float = 0.7
+@export var knockback_wall_min_speed: float = 60.0
+@export var knockback_wall_hop: float = 140.0
+
 ## How far below this y (global) counts as falling out of the world. Set by the level.
 var kill_y: float = INF
+
+## What the character wants this tick, set by [method _read_intent] at the start of each
+## physics tick: from the player's input here, from a brain in subclasses (NpcController).
+## [member move_input]: -1..1 (sign = direction; size scales the speed, for ambling).
+var move_input: float = 0.0
+var wants_run: bool = false
+var wants_crouch: bool = false
+## Jump pressed this tick; jump still held (releasing early cuts the jump short).
+var jump_pressed: bool = false
+var jump_held: bool = false
 
 var _coyote: float = 0.0
 var _buffer: float = 0.0
@@ -50,13 +75,21 @@ var _was_on_floor: bool = true
 var _fall_speed: float = 0.0
 var _bounce_lock: float = 0.0
 var _crouching: bool = false
+## Time (s) left knocked back: no steering, slower friction.
+var _stun: float = 0.0
+## Extra shift (px) of the drawn rig from the body (e.g. a fallen body lying on the ground).
+var rig_offset: Vector2 = Vector2.ZERO
+## Strength (0..1) of the hit that knocked it back: how hard the rig's knocked-back pose is.
+var _knock_strength: float = 0.0
 ## Position before this physics tick's move, for drawing between ticks.
 var _previous_position: Vector2
 var _stand_height: float
+var _size: float = 1.0
 
 @onready var rig: HumanoidRig = $Rig
 @onready var _body: CollisionShape2D = $Body
 @onready var _combat: PlayerCombat = get_node_or_null(^"Combat")
+var _depth: DepthFade
 
 
 func _ready() -> void:
@@ -65,13 +98,76 @@ func _ready() -> void:
 	_body.shape = _body.shape.duplicate()
 	_stand_height = (_body.shape as CapsuleShape2D).height
 	_previous_position = global_position
+	rig.gravity = gravity
+	_depth = DepthFade.new()
+	_depth.name = "DepthFade"
+	add_child(_depth)
+	_depth.setup(self, rig)
 
 
 # Physics runs at a fixed rate (60 Hz), slower than many screens refresh. Unless Godot's
 # own physics interpolation is on, draw the rig where the body is between two ticks, so
 # the character and the camera that follows him glide instead of stepping.
 func _process(_delta: float) -> void:
-	rig.position = get_visual_position() - global_position
+	rig.position = get_visual_position() - global_position + rig_offset
+
+
+## Shoves the character: its velocity becomes [param push] (px/s; y < 0 lifts it off the
+## ground), and until it has been [param stun_time] s on the ground it can't steer
+## (it slides to a stop).
+func knock_back(push: Vector2, stun_time: float) -> void:
+	velocity = Vector2(push.x, minf(velocity.y, 0.0) + push.y)
+	_stun = maxf(_stun, stun_time)
+	_coyote = 0.0
+	_buffer = 0.0
+
+
+## Knocks the character [param distance] px along x (+ = right) on flat ground, flight
+## plus slide, launching it upward by [param lift] times the sideways speed. Solves the
+## launch speed from this controller's gravity and frictions (see [method knock_back]).
+## [param strength] 0..1 drives the rig's knocked-back pose while it flies.
+func knock_back_by(distance: float, lift: float, stun_time: float, strength: float = 0.0) -> void:
+	var target: float = absf(distance)
+	var low: float = 0.0
+	var high: float = 4000.0
+	for i: int in 24:
+		var mid: float = (low + high) * 0.5
+		if _knockback_reach(mid, lift, stun_time) < target:
+			low = mid
+		else:
+			high = mid
+	var speed: float = (low + high) * 0.5
+	_knock_strength = clampf(strength, 0.0, 1.0)
+	knock_back(Vector2(speed * signf(distance), -speed * maxf(lift, 0.0)), stun_time)
+
+
+## How far a knockback launched at [param speed] (sideways) carries on flat ground: the
+## flight, the stunned slide, then the normal slide to a stop.
+func _knockback_reach(speed: float, lift: float, stun_time: float) -> float:
+	var flight: float = speed * 2.0 * speed * maxf(lift, 0.0) / gravity
+	var slow: float = ground_friction * knockback_friction
+	var stunned_time: float = minf(stun_time, speed / slow)
+	var after: float = maxf(speed - slow * stunned_time, 0.0)
+	return flight + speed * stunned_time - 0.5 * slow * stunned_time * stunned_time 		+ after * after / (2.0 * ground_friction)
+
+
+## True while knocked back (see [method knock_back]).
+func is_stunned() -> bool:
+	return _stun > 0.0
+
+
+## Scales the character: its drawing (strides too, so feet stay planted) and its collision
+## capsule (standing and crouched). 1 = the scene's own size. Call it while standing.
+func set_body_size(new_size: float) -> void:
+	var capsule: CapsuleShape2D = _body.shape
+	var ratio: float = new_size / _size
+	_size = new_size
+	rig.size = new_size
+	capsule.radius *= ratio
+	_stand_height *= ratio
+	crouch_height *= ratio
+	capsule.height = crouch_height if _crouching else _stand_height
+	_body.position.y = -capsule.height * 0.5
 
 
 ## How far a melee swing is wound up (0..1); see [method PlayerCombat.get_windup].
@@ -86,9 +182,20 @@ func get_visual_position() -> Vector2:
 	return _previous_position.lerp(global_position, Engine.get_physics_interpolation_fraction())
 
 
+## Fills the intent variables (move_input, wants_run, ...) for this tick. The player
+## reads its input actions; AI subclasses override this.
+func _read_intent() -> void:
+	move_input = Input.get_axis(&"move_left", &"move_right")
+	wants_run = Input.is_action_pressed(&"run")
+	wants_crouch = Input.is_action_pressed(&"crouch")
+	jump_pressed = Input.is_action_just_pressed(&"jump")
+	jump_held = Input.is_action_pressed(&"jump")
+
+
 func _physics_process(delta: float) -> void:
+	_read_intent()
 	var look: Vector2 = get_look_point()
-	var input: float = Input.get_axis(&"move_left", &"move_right")
+	var input: float = move_input
 
 	_update_crouch()
 	var target_speed: float = 0.0
@@ -98,7 +205,7 @@ func _physics_process(delta: float) -> void:
 			target_speed = crouch_speed
 		elif backward:
 			target_speed = backtrack_speed
-		elif Input.is_action_pressed(&"run") and not (_combat != null and _combat.is_slowing()):
+		elif wants_run and not (_combat != null and _combat.is_slowing()):
 			target_speed = run_speed
 		else:
 			target_speed = walk_speed
@@ -108,7 +215,14 @@ func _physics_process(delta: float) -> void:
 		rate = ground_acceleration if input != 0.0 else ground_friction
 	else:
 		rate = air_acceleration
-	if _bounce_lock > 0.0:
+	if _stun > 0.0:
+		# Knocked back: carried along through the air, sliding to a stop on the ground,
+		# not steered. The stun only counts down on the ground.
+		_bounce_lock = maxf(_bounce_lock - delta, 0.0)
+		if is_on_floor() and velocity.y >= 0.0:  # not while launching off the ground
+			_stun -= delta
+			velocity.x = move_toward(velocity.x, 0.0, ground_friction * knockback_friction * delta)
+	elif _bounce_lock > 0.0:
 		# Bouncing off a wall: carried back, not steered.
 		_bounce_lock -= delta
 	else:
@@ -134,6 +248,12 @@ func _physics_process(delta: float) -> void:
 	rig.velocity = get_real_velocity() if is_on_floor() else velocity
 	rig.on_floor = is_on_floor()
 	rig.crouching = _crouching
+	# Knocked into the air: the rig's knocked-back pose instead of the jump/fall arms.
+	if _stun > 0.0 and not is_on_floor() and _knock_strength > 0.0:
+		rig.knocked = _knock_strength
+		rig.knock_direction = signf(velocity.x)
+	else:
+		rig.knocked = 0.0
 	rig.look_target = look
 
 	if global_position.y > kill_y:
@@ -141,6 +261,11 @@ func _physics_process(delta: float) -> void:
 
 
 func _check_wall_bounce(speed_before: float) -> void:
+	if _stun > 0.0:
+		_check_knockback_wall(speed_before)
+		return
+	if not wall_bounce_enabled:
+		return
 	if _bounce_lock > 0.0 or absf(speed_before) < wall_bounce_min_speed or not is_on_wall():
 		return
 	var normal: Vector2 = get_wall_normal()
@@ -153,19 +278,37 @@ func _check_wall_bounce(speed_before: float) -> void:
 	rig.notify_bumped(absf(speed_before) / run_speed)
 
 
+## Knocked back into a wall: recoils off it by its speed, and the body jolts.
+func _check_knockback_wall(speed_before: float) -> void:
+	if _bounce_lock > 0.0 or absf(speed_before) < knockback_wall_min_speed or not is_on_wall():
+		return
+	var normal: Vector2 = get_wall_normal()
+	if normal.x * speed_before >= 0.0:
+		return  # not moving into it
+	var impact: float = absf(speed_before)
+	velocity.x = signf(normal.x) * impact * knockback_wall_recoil
+	if is_on_floor():
+		velocity.y = -knockback_wall_hop * clampf(impact / 400.0, 0.3, 1.0)
+	_bounce_lock = 0.1
+	var strength: float = clampf(impact / 500.0, 0.15, 0.8)
+	rig.react_to_hit(Vector2(signf(normal.x), 0.0), strength, global_position + Vector2(-normal.x * 16.0, -100.0 * rig.size))
+	_knock_strength = maxf(_knock_strength, strength)
+
+
 ## Draws the character at the depth of what he stands on (see GeneratedWorld.FAR_MESA_Z):
-## on a background mesa he's behind everything nearer. Kept while airborne.
+## on a background mesa he's behind everything nearer. Kept while airborne. Changes
+## cross-fade (DepthFade), so trees between the depths cover or uncover him gradually.
 func _update_depth() -> void:
 	for i: int in get_slide_collision_count():
 		var hit: KinematicCollision2D = get_slide_collision(i)
 		if hit.get_normal().y < -0.7:
 			var surface: Object = hit.get_collider()
-			z_index = int(surface.get_meta(&"stand_z", 0)) if surface != null else 0
+			_depth.set_depth(int(surface.get_meta(&"stand_z", 0)) if surface != null else 0)
 			return
 
 
 func _update_crouch() -> void:
-	var wants: bool = Input.is_action_pressed(&"crouch") and is_on_floor()
+	var wants: bool = wants_crouch and is_on_floor()
 	if wants == _crouching or (not wants and not _can_stand()):
 		return
 	_crouching = wants
@@ -182,12 +325,12 @@ func _can_stand() -> bool:
 
 func _update_jump(delta: float) -> void:
 	_coyote = coyote_time if is_on_floor() else maxf(_coyote - delta, 0.0)
-	_buffer = jump_buffer if Input.is_action_just_pressed(&"jump") else maxf(_buffer - delta, 0.0)
+	_buffer = jump_buffer if jump_pressed else maxf(_buffer - delta, 0.0)
 	if _buffer > 0.0 and _coyote > 0.0:
 		velocity.y = -jump_speed
 		_buffer = 0.0
 		_coyote = 0.0
-	elif velocity.y < -jump_speed * jump_cut and not Input.is_action_pressed(&"jump"):
+	elif velocity.y < -jump_speed * jump_cut and not jump_held:
 		velocity.y = -jump_speed * jump_cut
 
 
@@ -201,7 +344,7 @@ func spawn_at(point: Vector2) -> void:
 	global_position = point
 	_previous_position = point
 	velocity = Vector2.ZERO
-	z_index = 0
+	_depth.set_depth(0)
 	reset_physics_interpolation()
 	_was_on_floor = true
 	_fall_speed = 0.0

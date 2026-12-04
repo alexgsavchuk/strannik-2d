@@ -1,0 +1,275 @@
+class_name GameHud
+extends CanvasLayer
+## The game's HUD windows: the character frame (always shown), equipment (toggle_equipment),
+## backpack (toggle_backpack) and loot (opened by looting something). Every child
+## [HudPanel] is managed here:
+## - Its toggle action opens and closes it; close_panels (Esc) closes every closable one.
+## - It can be dragged, but never off screen and never over another open panel: it goes
+##   to the free spot nearest to where it's dragged (or, on opening, to where it was).
+## It shows a [PlayerInventory] (see [method bind]), lets items be moved between slots
+## with the mouse (an [ItemHand]), and shows an item's tooltip while its slot is hovered.
+
+## Screen px per texture px for all panels.
+@export var ui_scale: float = 1.2
+## Gap (screen px) kept between the panels and the screen's edges.
+@export var screen_margin: float = 24.0
+
+@onready var character_frame: CharacterFrame = $CharacterFrame
+@onready var equipment: EquipmentPanel = $Equipment
+@onready var backpack: BackpackPanel = $Backpack
+@onready var loot: LootPanel = $Loot
+@onready var tooltip: ItemTooltip = $Tooltip
+
+var _panels: Array[HudPanel] = []
+var _inventory: PlayerInventory
+var _hovered_slot: ItemSlot
+var _hand: ItemHand
+var _slots: Array[ItemSlot] = []
+
+
+func _ready() -> void:
+	for child: Node in get_children():
+		var panel := child as HudPanel
+		if panel == null:
+			continue
+		_panels.append(panel)
+		if panel.has_signal(&"slot_added"):
+			panel.connect(&"slot_added", _on_slot_added)
+		panel.setup(ui_scale)
+		panel.visible = false
+		panel.drag_requested.connect(_on_drag_requested)
+		panel.close_requested.connect(close_panel)
+		panel.background_pressed.connect(func() -> void: _hand.cancel())
+	tooltip.setup(ui_scale)
+	_hand = ItemHand.new()
+	_hand.name = "ItemHand"
+	add_child(_hand)
+	_hand.setup(backpack)
+	_hand.loot_panel = loot
+	_hand.slot_at = _slot_at
+	_hand.holding_changed.connect(_on_holding_changed)
+	loot.take_all_requested.connect(_take_all_loot)
+	get_viewport().size_changed.connect(_on_screen_resized)
+	for panel: HudPanel in _panels:
+		if panel.start_open:
+			open_panel(panel)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _hand.is_holding():
+		# Clicking the world or Esc puts the held item back (and doesn't swing or close).
+		var button := event as InputEventMouseButton
+		if (button != null and button.pressed) or event.is_action_pressed(&"close_panels"):
+			_hand.cancel()
+			get_viewport().set_input_as_handled()
+			return
+	for panel: HudPanel in _panels:
+		if panel.toggle_action != &"" and InputMap.has_action(panel.toggle_action) \
+				and event.is_action_pressed(panel.toggle_action):
+			toggle_panel(panel)
+			get_viewport().set_input_as_handled()
+			return
+	# Esc closes the open windows; with none open, it's left for others (the test HUD).
+	if event.is_action_pressed(&"close_panels") and close_all() > 0:
+		get_viewport().set_input_as_handled()
+
+
+func _process(_delta: float) -> void:
+	if loot.visible and loot.had_items and not _hand.is_holding() and loot.get_contents() != null 			and loot.get_contents().is_empty():
+		close_panel(loot)
+	var slot: ItemSlot = _hovered_slot if is_instance_valid(_hovered_slot) else null
+	if slot == null or slot.stack == null or not slot.is_visible_in_tree() or _hand.is_holding():
+		tooltip.hide_item()
+		return
+	tooltip.show_item(slot.stack.item, slot.stack.count)
+	tooltip.place(slot.get_global_mouse_position(), get_viewport().get_visible_rect())
+
+
+## Shows [param inventory]'s worn items and backpack, and keeps them up to date.
+func bind(inventory: PlayerInventory) -> void:
+	_inventory = inventory
+	_hand.inventory = inventory
+	inventory.equipment_changed.connect(_refresh_inventory)
+	inventory.backpack_changed.connect(_refresh_inventory)
+	_refresh_inventory()
+
+
+func _refresh_inventory() -> void:
+	equipment.show_worn(_inventory)
+	backpack.show_backpack(_inventory)
+
+
+func _on_slot_added(slot: ItemSlot) -> void:
+	# Drop slots that were freed (rows of an emptied loot panel). Checked as untyped
+	# values: a freed object can't be passed as an ItemSlot, even to is_instance_valid.
+	var kept: Array[ItemSlot] = []
+	for s: Variant in _slots:
+		if is_instance_valid(s) and not (s as ItemSlot).is_queued_for_deletion():
+			kept.append(s)
+	_slots = kept
+	_slots.append(slot)
+	slot.hover_changed.connect(_on_slot_hover_changed)
+	slot.pressed.connect(func(s: ItemSlot, event: InputEventMouseButton) -> void:
+		if _inventory != null:
+			_hand.on_pressed(s, event))
+
+
+## The visible slot under [param point] (screen px), or null.
+func _slot_at(point: Vector2) -> ItemSlot:
+	for s: Variant in _slots:  # untyped: some may be freed (see _on_slot_added)
+		if not is_instance_valid(s):
+			continue
+		var slot: ItemSlot = s
+		if not slot.is_queued_for_deletion() and slot.is_visible_in_tree() \
+				and slot.get_global_rect().has_point(point):
+			return slot
+	return null
+
+
+## Grabbing hand everywhere while an item is held; pointing hand over items otherwise.
+func _on_holding_changed(holding: bool) -> void:
+	ItemSlot.holding = holding
+	for s: Variant in _slots:  # untyped: some may be freed (see _on_slot_added)
+		if is_instance_valid(s):
+			(s as ItemSlot).update_cursor()
+			(s as ItemSlot).queue_redraw()
+	for panel: HudPanel in _panels:
+		panel.mouse_default_cursor_shape = Control.CURSOR_DRAG if holding else Control.CURSOR_ARROW
+	Input.set_default_cursor_shape(Input.CURSOR_DRAG if holding else Input.CURSOR_ARROW)
+
+
+func _on_slot_hover_changed(slot: ItemSlot, inside: bool) -> void:
+	if inside:
+		_hovered_slot = slot
+	elif _hovered_slot == slot:
+		_hovered_slot = null
+
+
+func toggle_panel(panel: HudPanel) -> void:
+	if panel.visible:
+		close_panel(panel)
+	else:
+		open_panel(panel)
+
+
+func open_panel(panel: HudPanel) -> void:
+	panel.visible = true
+	_place(panel, panel.position if panel.placed else _home(panel))
+	panel.placed = true
+
+
+func close_panel(panel: HudPanel) -> void:
+	if panel.closable:
+		_hand.cancel()
+		panel.visible = false
+
+
+## Closes every open closable panel; returns how many.
+func close_all() -> int:
+	var closed: int = 0
+	for panel: HudPanel in _panels:
+		if panel.visible and panel.closable:
+			close_panel(panel)
+			closed += 1
+	return closed
+
+
+## Opens the loot panel on [param contents] of [param source] (or closes it, if it's
+## already showing it).
+func toggle_loot(source_name: String, source: Node2D, looter: Node2D, contents: Inventory) -> void:
+	if loot.visible and loot.get_source() == source:
+		close_panel(loot)
+		return
+	loot.show_source(source_name, source, looter, contents)
+	open_panel(loot)
+
+
+## Loot All (the button, or clicking the open thing again).
+func take_all_loot() -> void:
+	_take_all_loot()
+
+
+## Loot All: every stack into the backpack (what doesn't fit stays), then closes.
+func _take_all_loot() -> void:
+	_hand.cancel()
+	var contents: Inventory = loot.get_contents()
+	if contents == null or _inventory == null:
+		return
+	for i: int in contents.capacity():
+		var stack: ItemStack = contents.take(i)
+		if stack == null:
+			continue
+		var left: int = _inventory.pick_up(stack)
+		if left > 0:
+			contents.set_stack(i, ItemStack.new(stack.item, left))
+	close_panel(loot)
+
+
+func set_gold(amount: int) -> void:
+	backpack.set_gold(amount)
+
+
+func set_level(level: int) -> void:
+	character_frame.set_level(level)
+
+
+func _on_drag_requested(panel: HudPanel, wanted: Vector2) -> void:
+	_place(panel, wanted)
+
+
+func _on_screen_resized() -> void:
+	for panel: HudPanel in _panels:
+		if panel.visible:
+			_place(panel, panel.position)
+
+
+func _home(panel: HudPanel) -> Vector2:
+	var screen: Rect2 = _screen()
+	var corner: Vector2 = panel.home_corner
+	var free: Vector2 = screen.size - panel.size
+	return screen.position + Vector2(
+		corner.x * free.x + (1.0 - 2.0 * corner.x) * panel.home_margin.x,
+		corner.y * free.y + (1.0 - 2.0 * corner.y) * panel.home_margin.y)
+
+
+## Moves [param panel] to the spot nearest [param wanted] that is on screen and clear of
+## the other open panels. Candidates: the wanted spot, and spots flush against each other
+## panel's sides; each is clamped to the screen. With no free spot it stays put.
+func _place(panel: HudPanel, wanted: Vector2) -> void:
+	var screen: Rect2 = _screen()
+	var size: Vector2 = panel.size
+	var others: Array[Rect2] = []
+	var xs: Array[float] = [wanted.x]
+	var ys: Array[float] = [wanted.y]
+	for other: HudPanel in _panels:
+		if other == panel or not other.visible:
+			continue
+		var rect: Rect2 = other.screen_rect()
+		others.append(rect)
+		xs.append_array([rect.position.x - size.x, rect.end.x])
+		ys.append_array([rect.position.y - size.y, rect.end.y])
+	var best: Vector2 = panel.position
+	var best_distance: float = INF
+	for x: float in xs:
+		for y: float in ys:
+			var spot := Vector2(
+				clampf(x, screen.position.x, maxf(screen.end.x - size.x, screen.position.x)),
+				clampf(y, screen.position.y, maxf(screen.end.y - size.y, screen.position.y)))
+			var distance: float = spot.distance_squared_to(wanted)
+			if distance >= best_distance or _overlaps(Rect2(spot, size).grow(-0.01), others):
+				continue
+			best = spot
+			best_distance = distance
+	panel.position = best
+
+
+## Where panels may go: the screen, less the margin.
+func _screen() -> Rect2:
+	return get_viewport().get_visible_rect().grow(-screen_margin)
+
+
+static func _overlaps(rect: Rect2, others: Array[Rect2]) -> bool:
+	for other: Rect2 in others:
+		if rect.intersects(other):
+			return true
+	return false

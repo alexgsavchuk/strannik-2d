@@ -1,0 +1,20 @@
+class_name MeleeHit
+extends RefCounted
+## One melee hit on a target: where and how it landed. Made by [PlayerCombat] and given to
+## the target's [code]take_hit(hit)[/code].
+
+## World point of impact (on the target's body).
+var point: Vector2
+## Direction the hit drives (unit vector, world space).
+var direction: Vector2
+## 0..1: a quick swing is weaker, a fully wound-up heavy swing is 1.
+var strength: float
+## How far (px, + = right) the hit knocks the target back on flat ground, before its own
+## size (see [method PlayerController.knock_back_by]).
+var knockback_distance: float
+## Upward share of the launch speed.
+var knockback_lift: float
+var heavy: bool
+## Whole points of damage (already varied).
+var damage: int
+var attacker: Node2D

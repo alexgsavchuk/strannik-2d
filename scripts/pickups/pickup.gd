@@ -5,9 +5,16 @@ extends Node2D
 ## [PickupManager] (it calls [method tick]); builds its own child nodes.
 ##
 ## The node sits where the pickup rests; the visuals rise above it while it hops.
+## Whenever it comes to rest, the manager checks the ground under it
+## ([member needs_ground_check]); if there is none, [method drop_to] makes it fall.
 
 var definition: PickupDefinition
 var active: bool = false
+## Set when it comes to rest: the manager should check there is ground under it.
+var needs_ground_check: bool = false
+## Speed (px/s) of its last landing from a hop, for the manager to play a sound; the
+## manager resets it to 0.
+var landed_speed: float = 0.0
 
 var _rng := RandomNumberGenerator.new()
 var _body: Node2D  # Everything that hops.
@@ -80,6 +87,7 @@ func setup(new_definition: PickupDefinition, rest_point: Vector2, draw_z: int, s
 	_height = 0.0
 	_rise_speed = 0.0
 	_squash = 0.0
+	needs_ground_check = true
 	_next_bounce = _rng.randf_range(0.2, definition.bounce_interval.y)
 	_next_shimmer = _rng.randf_range(0.2, definition.shimmer_interval.y)
 	_next_spark = _rng.randf_range(0.2, definition.spark_interval.y)
@@ -89,6 +97,12 @@ func setup(new_definition: PickupDefinition, rest_point: Vector2, draw_z: int, s
 	_pose()
 
 
+## Throws it up from where it rests at [param speed] (px/s): e.g. coins dropped by a death.
+func pop(speed: float) -> void:
+	_rise_speed = speed
+	_height = 0.001
+
+
 ## Hides it and makes it free for reuse.
 func release() -> void:
 	active = false
@@ -96,6 +110,33 @@ func release() -> void:
 	_light.enabled = false
 	_sprite.stop()
 	_end_shimmer()
+
+
+## Where it rests (the ground surface under it).
+func get_rest_point() -> Vector2:
+	return global_position + Vector2(0.0, definition.rest_height)
+
+
+## Seconds since it was spawned.
+func get_age() -> float:
+	return _time
+
+
+## True while lying still on the ground (not hopping or falling).
+func is_resting() -> bool:
+	return _height <= 0.0 and _rise_speed <= 0.0
+
+
+## Moves its rest point down to [param ground_y] (world) without moving what is drawn,
+## so it falls there with its hop physics.
+func drop_to(ground_y: float) -> void:
+	var drop: float = ground_y - get_rest_point().y
+	if drop <= 0.0:
+		return
+	global_position.y += drop
+	_height += drop
+	_rise_speed = minf(_rise_speed, 0.0)
+	_pose()
 
 
 ## Where the pickup is drawn right now (its center, including the hop).
@@ -117,9 +158,11 @@ func _update_bounce(delta: float) -> void:
 		_height += _rise_speed * delta
 		if _height <= 0.0:
 			var impact: float = -_rise_speed
+			landed_speed = impact
 			_height = 0.0
 			_rise_speed = impact * definition.bounce_rebound if impact > 90.0 else 0.0
 			_squash = clampf(impact / 1200.0, 0.0, 0.25)
+			needs_ground_check = true
 	elif _time >= _next_bounce:
 		_rise_speed = _rng.randf_range(definition.bounce_speed.x, definition.bounce_speed.y)
 		_height = 0.001

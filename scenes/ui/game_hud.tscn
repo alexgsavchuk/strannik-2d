@@ -1,0 +1,57 @@
+[gd_scene load_steps=16 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/game_hud.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/ui/character_frame.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/ui/hud_panel.gd" id="3"]
+[ext_resource type="Script" path="res://scripts/ui/backpack_panel.gd" id="4"]
+[ext_resource type="Script" path="res://scripts/ui/loot_panel.gd" id="5"]
+[ext_resource type="Texture2D" path="res://assets/ui/hud/character_frame.png" id="6"]
+[ext_resource type="Texture2D" path="res://assets/ui/hud/equipment_panel.png" id="7"]
+[ext_resource type="Texture2D" path="res://assets/ui/hud/backpack_panel.png" id="8"]
+[ext_resource type="Texture2D" path="res://assets/ui/hud/item_sack_medium.png" id="9"]
+[ext_resource type="Texture2D" path="res://assets/ui/hud/close_button.png" id="10"]
+[ext_resource type="Texture2D" path="res://assets/ui/hud/button.png" id="11"]
+[ext_resource type="Texture2D" path="res://assets/ui/hud/button_hover.png" id="12"]
+[ext_resource type="Script" path="res://scripts/ui/equipment_panel.gd" id="13"]
+[ext_resource type="Script" path="res://scripts/ui/item_tooltip.gd" id="14"]
+[ext_resource type="Texture2D" path="res://assets/ui/hud/gold_icon.png" id="15"]
+
+[node name="GameHud" type="CanvasLayer"]
+layer = 11
+script = ExtResource("1")
+
+[node name="CharacterFrame" type="TextureRect" parent="."]
+texture = ExtResource("6")
+script = ExtResource("2")
+closable = false
+start_open = true
+drag_whole = true
+
+[node name="Equipment" type="TextureRect" parent="."]
+texture = ExtResource("7")
+script = ExtResource("13")
+title = "Equipment"
+toggle_action = &"toggle_equipment"
+home_corner = Vector2(0, 1)
+close_texture = ExtResource("10")
+
+[node name="Backpack" type="TextureRect" parent="."]
+texture = ExtResource("8")
+script = ExtResource("4")
+title = "Small Backpack"
+toggle_action = &"toggle_backpack"
+home_corner = Vector2(1, 1)
+close_texture = ExtResource("10")
+
+[node name="Loot" type="TextureRect" parent="."]
+texture = ExtResource("9")
+script = ExtResource("5")
+button_texture = ExtResource("11")
+button_hover_texture = ExtResource("12")
+title = "Loot"
+home_corner = Vector2(1, 0)
+close_texture = ExtResource("10")
+
+[node name="Tooltip" type="PanelContainer" parent="."]
+script = ExtResource("14")
+gold_icon = ExtResource("15")

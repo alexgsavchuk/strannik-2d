@@ -1,0 +1,52 @@
+[gd_resource type="Resource" script_class="LootTable" load_steps=13 format=3 uid="uid://wkjx6bqo3yru"]
+
+[ext_resource type="Script" uid="uid://bt8fanmdngsqb" path="res://scripts/items/loot_table.gd" id="1"]
+[ext_resource type="Script" uid="uid://dnutnwaw27en7" path="res://scripts/items/item_amount.gd" id="2"]
+[ext_resource type="Resource" path="res://resources/items/red_gem.tres" id="3"]
+[ext_resource type="Resource" path="res://resources/items/green_gem.tres" id="4"]
+[ext_resource type="Resource" path="res://resources/items/iron_rounds_9mm.tres" id="5"]
+[ext_resource type="Resource" path="res://resources/items/belt_sash_red.tres" id="6"]
+[ext_resource type="Resource" path="res://resources/items/belt_sash_green.tres" id="7"]
+
+[sub_resource type="Resource" id="red_gem"]
+script = ExtResource("2")
+item = ExtResource("3")
+count = 1
+min_count = 1
+chance = 0.25
+
+[sub_resource type="Resource" id="green_gem"]
+script = ExtResource("2")
+item = ExtResource("4")
+count = 1
+min_count = 1
+chance = 0.25
+
+[sub_resource type="Resource" id="rounds"]
+script = ExtResource("2")
+item = ExtResource("5")
+count = 24
+min_count = 6
+chance = 0.7
+
+[sub_resource type="Resource" id="red_sash"]
+script = ExtResource("2")
+item = ExtResource("6")
+count = 1
+min_count = 1
+chance = 0.08
+
+[sub_resource type="Resource" id="green_sash"]
+script = ExtResource("2")
+item = ExtResource("7")
+count = 1
+min_count = 1
+chance = 0.08
+
+[resource]
+script = ExtResource("1")
+entries = Array[ExtResource("2")]([SubResource("red_gem"), SubResource("green_gem"), SubResource("rounds"), SubResource("red_sash"), SubResource("green_sash")])
+mode = 1
+min_picks = 1
+max_picks = 3
+capacity = 8

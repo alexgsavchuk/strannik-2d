@@ -22,6 +22,8 @@ _Ported from the 3D project (`strannik-2`) on 2026-12-01 and adapted for 2D. The
 
 Hovering the cursor over a nearby interactable (or standing next to it) highlights it and shows its name as a tooltip above it. For now (decided 2026-12-02) hovering within reach brightens it slightly and the cursor turns into a hand; the white outline and standing-next-to-it highlight are not built yet. Corpses can be inspected the same way.
 
+**Interact key** (decided 2026-12-03): F acts on the hovered interactable. For now that opens its loot window (see `progression.md`, Loot & items). Clicking a hovered interactable does the same, instead of swinging (decided 2026-12-03). Crates are lootable; each item in a crate's loot table has its own chance. The thing being looted stays highlighted while its loot window is open, and once emptied its tooltip adds "(Empty)".
+
 ## 4. Input (decided)
 
 Mouse and keyboard first; controller support later. All input goes through input actions (never raw key checks) so controller support can be added without rewrites.
@@ -63,6 +65,7 @@ Every shot and hit should feel heavy and consequential.
 - Bullets kick up debris and dust from what they hit; guns leave lingering muzzle smoke and eject casings.
 - Killed enemies ragdoll, thrown along the killing hit; heavier weapons throw harder.
 - Characters kick up dust when they walk and run.
+- **Melee hits (decided 2026-12-04):** an impact burst at the blade (orange glow, one impact flash, fast streaks, a few small white falling sparks); the target flashes white, is knocked back by the swing's strength, and its body recoils and sways (flinch).
 
 **Gore (decided):** plenty of gibs, blood and gore.
 - Hits spray blood that splats onto the ground, walls and nearby surfaces and stays there for a while, and onto the body itself.
@@ -72,7 +75,7 @@ Every shot and hit should feel heavy and consequential.
 
 **Headshots (decided):** a headshot kills instantly, gives much more XP (5× a normal kill), and produces extra gore and a harder ragdoll throw.
 
-**Candidate techniques (TBD):** hit-stop (a few frames' freeze on big hits), stronger recoil and weapon kick, enemy flinch/stagger animations, gear knocked off by hits, impact sounds layered by surface, screen-edge effects at low health.
+**Candidate techniques (TBD):** hit-stop (a few frames' freeze on big hits), stronger recoil and weapon kick, enemy stagger animations (flinch is decided, above), gear knocked off by hits, impact sounds layered by surface, screen-edge effects at low health.
 
 ## 8. Health & death (carried over)
 
@@ -95,6 +98,12 @@ Called "Peasant" in game.
 
 **TBD (2D adaptation):** what "cover" means on a single plane (crouching behind crates and walls, ducking behind obstacles, retreating off-screen or out of line of sight); how Stalkers fit the faction system.
 
-### 9.2 Future enemies
+### 9.2 Bandits (decided 2026-12-03, not hostile yet)
+
+- Humans on the shared rig and animations, with their own heads; no backpacks; sizes vary (84–100% of the player).
+- Appear in groups of 1–3 and wander near where they appeared, idling now and then: look around, fidget (scratch head, stretch, hands on hips, loosen arms), hop, squat (and leave droppings), chat with a group mate.
+- **TBD:** hostility (always hostile, or neutral until provoked; see `factions.md`), weapons, and how they fight.
+
+### 9.3 Future enemies
 
 Folklore creatures and god minions: see `world.md` (creatures) and `factions.md` (minions per god).
