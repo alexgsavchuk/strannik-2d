@@ -8,11 +8,16 @@ extends CanvasLayer
 ##   to the free spot nearest to where it's dragged (or, on opening, to where it was).
 ## It shows a [PlayerInventory] (see [method bind]), lets items be moved between slots
 ## with the mouse (an [ItemHand]), and shows an item's tooltip while its slot is hovered.
+## Taking loot into the backpack (or straight onto the body) and equipping an item play
+## [member item_move_sound]; moves within the backpack and unequipping don't.
 
 ## Screen px per texture px for all panels.
 @export var ui_scale: float = 1.2
 ## Gap (screen px) kept between the panels and the screen's edges.
 @export var screen_margin: float = 24.0
+@export var item_move_sound: AudioStream
+@export var item_move_volume_db: float = -8.0
+@export var item_move_pitch: Vector2 = Vector2(0.96, 1.04)
 
 @onready var character_frame: CharacterFrame = $CharacterFrame
 @onready var equipment: EquipmentPanel = $Equipment
@@ -25,6 +30,7 @@ var _inventory: PlayerInventory
 var _hovered_slot: ItemSlot
 var _hand: ItemHand
 var _slots: Array[ItemSlot] = []
+var _item_player: AudioStreamPlayer
 
 
 func _ready() -> void:
@@ -48,6 +54,10 @@ func _ready() -> void:
 	_hand.loot_panel = loot
 	_hand.slot_at = _slot_at
 	_hand.holding_changed.connect(_on_holding_changed)
+	_hand.item_moved.connect(_on_item_moved)
+	_item_player = AudioStreamPlayer.new()
+	_item_player.name = "ItemSound"
+	add_child(_item_player)
 	loot.take_all_requested.connect(_take_all_loot)
 	get_viewport().size_changed.connect(_on_screen_resized)
 	for panel: HudPanel in _panels:
@@ -126,6 +136,21 @@ func _slot_at(point: Vector2) -> ItemSlot:
 	return null
 
 
+func _on_item_moved(from: int, to: int) -> void:
+	if from == ItemSlot.Kind.LOOT or to == ItemSlot.Kind.EQUIPMENT:
+		play_item_sound()
+
+
+## The item sound (taking loot, equipping; also drawing and stowing hand items).
+func play_item_sound() -> void:
+	if item_move_sound == null:
+		return
+	_item_player.stream = item_move_sound
+	_item_player.volume_db = item_move_volume_db
+	_item_player.pitch_scale = randf_range(item_move_pitch.x, item_move_pitch.y)
+	_item_player.play()
+
+
 ## Grabbing hand everywhere while an item is held; pointing hand over items otherwise.
 func _on_holding_changed(holding: bool) -> void:
 	ItemSlot.holding = holding
@@ -195,13 +220,17 @@ func _take_all_loot() -> void:
 	var contents: Inventory = loot.get_contents()
 	if contents == null or _inventory == null:
 		return
+	var taken: bool = false
 	for i: int in contents.capacity():
 		var stack: ItemStack = contents.take(i)
 		if stack == null:
 			continue
 		var left: int = _inventory.pick_up(stack)
+		taken = taken or left < stack.count
 		if left > 0:
 			contents.set_stack(i, ItemStack.new(stack.item, left))
+	if taken:
+		play_item_sound()
 	close_panel(loot)
 
 

@@ -27,6 +27,12 @@ extends Node2D
 ## hovered ("Poop", "Click to take") and clicked to take ([method take]).
 @export var pickup_item: ItemDefinition
 
+@export_group("Sound")
+## Plays where one drops (positional), only if that is on screen.
+@export var drop_sound: AudioStream
+@export var drop_volume_db: float = -4.0
+@export var drop_pitch: Vector2 = Vector2(0.9, 1.1)
+
 @export_group("Steam")
 ## Makes the steam puffs (the footstep dust, as steam). None = no steam.
 @export var steam: DustPuffs
@@ -38,9 +44,14 @@ extends Node2D
 var _items: Array[Dictionary] = []  # {sprite, active, landed, ground_y, speed, age, size, next_steam}
 var _next: int = 0
 var _rng := RandomNumberGenerator.new()
+var _sounds: SoundPool
 
 
 func _ready() -> void:
+	_sounds = SoundPool.new()
+	_sounds.name = "Sounds"
+	_sounds.voices = 2
+	add_child(_sounds)
 	_rng.randomize()
 	for i: int in max_count:
 		var sprite := Sprite2D.new()
@@ -91,6 +102,9 @@ func drop(from: Vector2, ground: Vector2, draw_z: int) -> void:
 	sprite.z_index = draw_z + z_offset
 	sprite.modulate = Color.WHITE
 	sprite.visible = true
+	if drop_sound != null and _on_screen(from):
+		_sounds.play(drop_sound, from, drop_volume_db + _rng.randf_range(-1.0, 1.0),
+				_rng.randf_range(drop_pitch.x, drop_pitch.y))
 
 
 ## Takes the lying poop [param sprite] away (picked up). Returns whether it was there.

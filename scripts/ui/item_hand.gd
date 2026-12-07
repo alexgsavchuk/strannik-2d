@@ -8,20 +8,23 @@ extends Control
 ##   letting go drops it there; letting go where it was keeps it on the cursor until the
 ##   next click on a slot ("click to pick up, click to put down").
 ## - Shift + left picks up half (rounded down, at least one). Right picks up one; right
-##   on a stack of the same item adds one more to the hand.
+##   on a stack of the same item adds one more to the hand (backpack and equipment only).
 ## - Dropping on an empty slot puts it there, on the same item merges (what doesn't fit
 ##   stays in the hand), on a different item swaps them. Equipment slots take only an
 ##   item that fits them. A drag that can't be (fully) dropped puts the rest back.
 ## - Loot rows: double click or Shift + click moves the whole stack straight into the
-##   backpack, right click moves one; dragging (it's picked up once the mouse moves)
-##   puts it on a chosen slot. A single click does nothing, so rows never shift under a
-##   double click. Nothing can be dropped into the loot.
+##   backpack; dragging (it's picked up once the mouse moves) puts it on a chosen slot.
+##   A single click does nothing, so rows never shift under a double click. Right click
+##   does nothing there. Nothing can be dropped into the loot.
 ## - Double click equips a backpack item (swapping out what was worn) or unequips a worn
 ##   one into the first empty backpack slot.
 ## - Letting go away from any slot, clicking a panel or the world, Esc, or closing a
 ##   panel puts the stack back where it came from.
 
 signal holding_changed(holding: bool)
+## An item was put somewhere other than where it came from (not put back): from a slot of
+## kind [param from] into one of kind [param to] ([enum ItemSlot.Kind]).
+signal item_moved(from: int, to: int)
 
 ## Mouse travel (screen px) that makes a press a drag.
 const DRAG_DISTANCE: float = 6.0
@@ -93,7 +96,9 @@ func on_pressed(slot: ItemSlot, event: InputEventMouseButton) -> void:
 		_toggle_worn(ref)
 		return
 	if event.button_index == MOUSE_BUTTON_RIGHT:
-		_take_one(ref)
+		# Right-click takes one from the backpack or equipment, never from a loot list.
+		if ref.kind != ItemSlot.Kind.LOOT:
+			_take_one(ref)
 		return
 	if event.button_index != MOUSE_BUTTON_LEFT:
 		return
@@ -173,10 +178,6 @@ func _take_one(ref: Dictionary) -> void:
 		return
 	if held != null and (held.item != stack.item or held.count >= maxi(held.item.max_stack, 1)):
 		return
-	if ref.kind == ItemSlot.Kind.LOOT:
-		if held == null and _pick(ref, 1):
-			_store_held()
-		return
 	_pick(ref, 1)
 
 
@@ -184,12 +185,19 @@ func _drop_or_cancel(ref: Dictionary) -> void:
 	if ref.kind == ItemSlot.Kind.LOOT:
 		cancel()
 		return
+	var before: ItemStack = held
 	_set_held(_put(ref, held))
+	var placed: bool = held == null or held.item != before.item or held.count < before.count
+	if placed and not _same(ref, _origin):
+		item_moved.emit(_origin.kind, ref.kind)
 
 
 ## Moves the held stack into the backpack; what doesn't fit goes back to the loot.
 func _store_held() -> void:
+	var count: int = held.count
 	var stack: ItemStack = _left(held, inventory.backpack.add(held.item, held.count))
+	if stack == null or stack.count < count:
+		item_moved.emit(_origin.kind, ItemSlot.Kind.BACKPACK)
 	if stack != null and _loot() != null:
 		stack = _left(stack, _loot().add(stack.item, stack.count))
 	_set_held(stack)
@@ -204,6 +212,7 @@ func _toggle_worn(ref: Dictionary) -> void:
 		var free: int = inventory.backpack.first_empty()
 		if free >= 0 and inventory.set_worn(ref.slot, null):
 			inventory.backpack.set_stack(free, ItemStack.new(stack.item, 1))
+			item_moved.emit(ItemSlot.Kind.EQUIPMENT, ItemSlot.Kind.BACKPACK)
 		return
 	if ref.kind != ItemSlot.Kind.BACKPACK:
 		return
@@ -228,6 +237,8 @@ func _toggle_worn(ref: Dictionary) -> void:
 		else:
 			inventory.set_worn(slot, old)  # no room: undo
 			inventory.backpack.add(stack.item, 1)
+			return
+	item_moved.emit(ItemSlot.Kind.BACKPACK, ItemSlot.Kind.EQUIPMENT)
 
 
 # --- Containers --------------------------------------------------------------------

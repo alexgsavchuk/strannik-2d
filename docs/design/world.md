@@ -35,6 +35,7 @@ Setting and eras: `story.md`.
 - **Day/night cycle** (decided 2026-12-01): **day lasts 10 minutes and night 6 minutes** of real time (16-minute cycle; tuning values, not hard-coded), with dawn and dusk transitions between them.
   - Sunrise is 05:00 and sunset 20:00; dawn and dusk last 90 seconds each, within the 10-minute day (placeholder tuning values).
   - **For now, night changes only lighting and ambience (stars).** Fireflies were tried and removed for now (2026-12-02).
+  - **Music and owls** (decided 2026-12-05): Overclear Woodland plays by day and Night over the Steppe by night, crossfading at the change; a track that fades out resumes where it left off. At night, as sunset turns into night (decided 2026-12-06), an owl hoots and then every 25–55 s, with a light echo, combat or not (decided 2026-12-06, replacing "soon after nightfall, not during combat"); crickets chirp now and then in the dark, a few seconds at a time, fading in and out (not during combat) (decided 2026-12-06). Combat music (Blood of the Earth) starts at a random point in the track when a fight starts (a hit on an enemy) and fades back into the day/night track 3 s after the fight ends (4 s after the last hit or swing), over about 5 s, easing in and out (decided 2026-12-06, replacing "over about 2 s").
   - **Built to extend:** the cycle should broadcast the time of day (e.g. a "night started" signal and a current phase) so other systems can react later without changing it. Planned night changes:
     - different creatures and mobs spawning at night;
     - humanoid enemies behaving differently, e.g. sleeping in camps, posting guards, carrying torches;
@@ -58,9 +59,14 @@ Ideas to explore (**TBD**):
 
 **Constraint:** world state that changes over time has to be saved per chunk and survive chunk streaming. Plan the save format with that in mind.
 
-## 4. Weather & atmosphere (proposed)
+## 4. Weather & atmosphere
 
-Rain, snow, wind, fog banks and storms as parallax/particle layers; they set mood and tie into god omens (Perun's storms, Stribog's winds, Morana's blizzards). **TBD:** confirm.
+Rain, snow, wind, fog banks and storms as parallax/particle layers; they set mood and tie into god omens (Perun's storms, Stribog's winds, Morana's blizzards). **TBD:** snow, fog banks, storms and the god ties.
+
+- **Clouds** (decided 2026-12-06): faint painted clouds drift across the sky behind the world, nearer (bigger) ones faster, moving with the wind (faster in a stronger wind), slightly soft, with a little parallax against the sky and stars. They show more by day than at night and take the time of day's colour.
+- **Weather stages** (decided 2026-12-06): clear, partly cloudy, mostly cloudy, light rain and heavy rain, changing gradually (clouds build before rain falls). For now the weather comes and goes on its own, at random, for testing.
+  - The cloudier it is, the less the sun shows, the greyer and less colourful the sky and landscape look (overcast), the more clouds fill the sky, and the more faint, large clouds drift over the foreground too.
+  - **Rain:** faint lines fall from the sky, slanted by the wind; some land on the landscape (with a tiny splash), others cross the whole screen without hitting anything. Rain sounds play while it rains, louder the heavier it is, and thunder cracks now and then in heavy rain.
 
 ## 5. Creatures
 

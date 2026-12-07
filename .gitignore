@@ -5,3 +5,4 @@
 # Painting app backups
 *.kra~
 *.psd.bak
+test_output/

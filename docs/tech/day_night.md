@@ -16,6 +16,7 @@ _Implementation notes. Agents keep this in sync with the code and may edit it fr
 | `assets/shaders/lens_flare.gdshader` | Additive full-screen flare and bokeh |
 | `scripts/world/fireflies.gd`, `firefly.gd`, `scenes/world/firefly.tscn` | Night fireflies (pooled, each with a `PointLight2D`) |
 | `assets/sky/` | The four painted backgrounds |
+| `scripts/world/sky_clouds.gd`, `assets/shaders/cloud_blur.gdshader`, `assets/sky/clouds/cloud_01..10.png` | `SkyClouds`: faint clouds drifting across the sky (white paintings, 1250–2300 px, from the user's `Documents/Strannik/Clouds`, 2026-12-06; imported with mipmaps) |
 | `scenes/ui/time_panel.tscn`, `scripts/world/time_panel.gd` | Debug clock, slider, Pause / 1x / 10x / 60x |
 
 - **Time:** 24 clock hours = 960 s, so an hour is 40 s. Sunrise 05:00, sunset 20:00. Dawn and dusk are the first and last 90 s *of the day*, so night is exactly 360 s.
@@ -23,7 +24,7 @@ _Implementation notes. Agents keep this in sync with the code and may edit it fr
 - **Not an autoload yet** (that needs a Project Settings change). Levels hold a `DayNight` node; nothing depends on its path, so it can become an autoload.
 - Fast-forward changes only this clock, not physics or wind.
 - **Sun glow:** `add_sun_glow()` in `sky_common.gdshaderinc` (shared with the depth haze, so distant layers match) adds a wide sky glow (falloff 420 px), a near glow (75 px, 0.6) and a bright halo hugging the disk (22 px, 0.42, half-way to white). The disk edge in `sky.gdshader` is feathered over about 17 px, so the sun has an aura instead of a crisp rim at every time of day, not just midday.
-- **Sun:** screen-space, so it doesn't scroll with the camera. Its light is a large additive `PointLight2D` kept at the sun's on-screen position. No shadows and no normal maps yet, so it brightens whatever is near the sun rather than shading by angle.
+- **Sun:** screen-space, so it doesn't scroll with the camera. Cloud cover hides it (`weather.md`). Its light is a large additive `PointLight2D` kept at the sun's on-screen position. No shadows and no normal maps yet, so it brightens whatever is near the sun rather than shading by angle.
 - **Stars:** one hashed grid in the shader. Each star has its own threshold, so more appear as `star_amount` rises; each flickers at its own rate.
 - The sky is on `CanvasLayer` -10, the flare on 1, the vignette on 2, the color filter on 3 and the HUD on 10, so none of them is tinted or lit.
 
@@ -33,6 +34,18 @@ _Implementation notes. Agents keep this in sync with the code and may edit it fr
 - The haze share ignores `CanvasModulate` (divided out) and lights (custom `light()`), so it matches the sky exactly.
 - `GeneratedWorld` copies the sway and haze materials per tier. The level script passes those copies to `Wind.materials` and `Atmosphere.add_sky_users()`. The copies are made at startup, so edit the originals.
 - New background layers: use a material with this include and register it with `Atmosphere.add_sky_users()`.
+
+## Clouds
+
+How many there are, how much they show and how grey they are depends on the weather (`weather.md`); the numbers below are for no `Weather`, or before cover is applied. The faint foreground clouds are a second `SkyClouds` (see `weather.md`).
+
+Node `Background/Clouds` (`SkyClouds`), after `Sky` on the sky's `CanvasLayer` -10: in screen space, over the sky (sun and stars included) and behind the world. Each cloud gets a `nearness` 0..1 at random that sets its size, opacity, speed and parallax together, so bigger clouds read as nearer.
+- **Coming and going:** a pool of `max_clouds` 9. `start_clouds` 3–5 are already on screen (part faded in) when the level starts; then a new one every `interval` 4–11 s (skipped while all 9 are out) comes in from the upwind edge, fades in over `fade_time` 5 s, crosses and fades out as its centre passes the far edge. One off either edge is reused. Never the same painting twice in a row; flipped at random. (Until 2026-12-06: 4 at most, every 10–32 s.)
+- **Look:** scale `scale_range` 0.3–0.85 (×0.9–1.1, 0.9–1.15× wider), base opacity `opacity_range` 0.1–0.26 by nearness ± `opacity_jitter` 0.05 (the paintings are opaque white), times `day_opacity` 1.7 in daylight down to `night_opacity` 0.8 at night (by the `WorldTint` brightness: smoothstep 0.64–0.92; day about 0.17–0.44, night 0.08–0.21). Centre at `height_range` 6–42% of the screen height. Nearer ones draw over farther ones.
+- **Blur:** all clouds share one material with `assets/shaders/cloud_blur.gdshader`: a 13-tap blur (centre, 4 at half radius, 8 at full) over `blur` 3 screen px (`fwidth(UV)`), times the modulate.
+- **Motion:** speed follows the wind: `speed_range` 24–110 px/s by nearness at wind force 1, times the wind's force (`Wind.get_force()`, at least `calm_force` 0.06), the way it blows (`calm_direction` right in still air). So nearer clouds move faster than farther ones, and all of them speed up and slow down with the wind: at the default wind (0.35) about 8–38 px/s. A small per-cloud `speed_spread` 0.9–1.1 and a ±`speed_wobble` 12% swell over 12–40 s keep them from looking locked together. (Earlier on 2026-12-06: 12–32 px/s in still air, ×0.65–1.5 per cloud, ±50%, ×(1 + 2 × wind); before that 5–16 px/s.)
+- **Parallax:** they shift against the camera's movement, sideways and up/down, by `parallax_range` 3–8% by nearness, while the sky and stars stay put (camera jumps over 400 screen px are ignored). (Was 1–4%, sideways only.)
+- **Tint:** the `WorldTint` colour raised to `tint_power` 2 (the sky layer isn't tinted by the `CanvasModulate`), so they are white by day, warm and darker at dusk and dim blue at night.
 
 ## Lens flare
 
@@ -46,7 +59,7 @@ _Implementation notes. Agents keep this in sync with the code and may edit it fr
 
 ## Color filter
 
-`scenes/world/camera_color_filter.tscn` (shader `assets/shaders/color_filter.gdshader`), a `CanvasLayer` under the camera. Desaturates everything drawn below it: sky, world, flare and vignette, but not the HUD. `saturation` on the `Filter` node's material is 0.8, i.e. 20% desaturated (1 = original, 0 = black and white).
+`scenes/world/camera_color_filter.tscn` (shader `assets/shaders/color_filter.gdshader`), a `CanvasLayer` under the camera. Desaturates everything drawn below it: sky, world, flare and vignette, but not the HUD. `saturation` on the `Filter` node's material is 0.8, i.e. 20% desaturated (1 = original, 0 = black and white). It is multiplied by `weather_saturation`, which `Atmosphere` lowers under cloud cover (`weather.md`).
 
 ## Film grain
 

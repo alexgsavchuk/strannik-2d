@@ -39,8 +39,30 @@ func build(layer: TileMapLayer, lift: Callable) -> void:
 		var chunk := _Chunk.new()
 		chunk.owner_tiles = self
 		chunk.cells = chunks[index]
+		chunk.index = index
 		chunk.use_parent_material = true
 		add_child(chunk)
+
+
+## The chunk drawing the column at [param point] (global), or null. Things that must stay
+## within the drawn tiles (blood stains) are added to it as clipped children.
+func chunk_at(point: Vector2) -> Node2D:
+	if _layer == null:
+		return null
+	var column: int = floori(to_local(point).x / float(_layer.tile_set.tile_size.x))
+	var index: int = floori(float(column) / CHUNK_COLUMNS)
+	for child: Node in get_children():
+		var chunk := child as _Chunk
+		if chunk != null and chunk.index == index and not chunk.is_queued_for_deletion():
+			return chunk
+	return null
+
+
+## Global x range (start, end) of the columns [param chunk] draws.
+func chunk_span(chunk: Node2D) -> Vector2:
+	var width: float = float(_layer.tile_set.tile_size.x) * CHUNK_COLUMNS
+	var start: float = to_global(Vector2((chunk as _Chunk).index * width, 0.0)).x
+	return Vector2(start, start + width)
 
 
 ## Draws one tile of the layer onto [param canvas].
@@ -95,6 +117,7 @@ class _Chunk:
 	extends Node2D
 	var owner_tiles: WarpedTiles
 	var cells: Array = []
+	var index: int = 0
 
 	func _draw() -> void:
 		for cell: Vector2i in cells:

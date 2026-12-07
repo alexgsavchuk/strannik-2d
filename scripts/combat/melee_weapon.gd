@@ -46,9 +46,6 @@ extends HandItem
 ## Upward share of the knockback's launch speed (0 = a flat shove along the ground).
 @export_range(0.0, 2.0) var knockback_lift: float = 0.45
 
-## Shimmers now and then while held (see ItemShimmer).
-@export var shimmer: bool = true
-
 @export_group("Trail")
 ## Swing trail (see SwingTrail): texture strip, x from the head (the blade now) to the
 ## tail, y from the inner edge to the outer edge. None = no trail.

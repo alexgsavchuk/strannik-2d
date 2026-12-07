@@ -5,7 +5,9 @@ extends Node2D
 ## (count, size, width, opacity, place, drift), so they read as loose dust hugging the
 ## ground rather than identical blobs. Pooled.
 ## Connect a [HumanoidRig]'s footstep and landed signals with [method watch].
-## [method puff_steam] makes the same puffs as faint steam (e.g. from droppings).
+## [method puff_steam] makes the same puffs as faint steam (e.g. from droppings),
+## [method puff_hit] a cloud off a body struck by a blow, and [method puff_impact] dust
+## where a body slams into the ground or a wall (the rig's impacted signal).
 
 ## Puff textures; each puff picks one.
 @export var textures: Array[Texture2D] = []
@@ -24,6 +26,23 @@ extends Node2D
 @export var land_scale: Vector2 = Vector2(0.4, 0.62)
 ## Sideways speed (px/s) of landing puffs at full strength.
 @export var land_spread_speed: float = 80.0
+@export_group("Hits")
+## A cloud shaken out where a blow lands on a body: puffs (min, max, by the blow's
+## strength), drawn in front of it, drifting the way the blow drives.
+@export var hit_puffs: Vector2i = Vector2i(3, 6)
+@export var hit_alpha: Vector2 = Vector2(0.2, 0.34)
+@export var hit_scale: Vector2 = Vector2(0.46, 0.74)
+## Earthier and darker than footstep dust, so it shows against the sky too.
+@export var hit_tint: Color = Color(0.5, 0.46, 0.4)
+@export var hit_speed: Vector2 = Vector2(40.0, 130.0)
+@export_group("Impacts")
+## A body slamming into the ground or a wall (knocked back, or as a ragdoll): puffs (min,
+## max, by strength) spreading along the surface.
+@export var impact_puffs: Vector2i = Vector2i(2, 6)
+@export var impact_alpha: Vector2 = Vector2(0.22, 0.4)
+@export var impact_scale: Vector2 = Vector2(0.4, 0.68)
+@export var impact_spread_speed: float = 90.0
+@export var impact_tint: Color = Color(0.52, 0.48, 0.42)
 @export_group("Steam")
 ## Steam puffs: a paler, cooler tint, faint, small and narrow (taller than wide), rising
 ## slowly with a sway and growing as they thin out.
@@ -68,10 +87,64 @@ func _ready() -> void:
 	_rng.randomize()
 
 
-## Makes puffs for [param rig]'s footsteps and landings.
+## Makes puffs for [param rig]'s footsteps, landings and impacts (into walls, and its
+## ragdoll's hits on the ground).
 func watch(rig: HumanoidRig) -> void:
 	rig.footstep.connect(_on_footstep)
 	rig.landed.connect(_on_landed)
+	rig.impacted.connect(puff_impact)
+
+
+## A cloud of dust shaken out of a body hit at [param at] (world), driven along
+## [param direction], with [param strength] 0..1, on something drawn at [param draw_z].
+func puff_hit(at: Vector2, direction: Vector2, strength: float, draw_z: int) -> void:
+	var s: float = clampf(strength, 0.0, 1.0)
+	var dir: Vector2 = direction.normalized() if direction.length() > 0.01 else Vector2.RIGHT
+	var count: int = _rng.randi_range(hit_puffs.x, maxi(hit_puffs.x, roundi(lerpf(hit_puffs.x, hit_puffs.y, s))))
+	for i: int in count:
+		var heading: Vector2 = dir.rotated(_rng.randf_range(-0.9, 0.9))
+		var velocity: Vector2 = heading * _rng.randf_range(hit_speed.x, hit_speed.y) * lerpf(0.6, 1.0, s) \
+			+ Vector2(0.0, -rise_speed * 2.0)
+		var puff: Dictionary = _spawn(at, velocity, lerpf(hit_scale.x, hit_scale.y, s),
+			lerpf(hit_alpha.x, hit_alpha.y, s), draw_z, false)
+		if not puff.is_empty():
+			puff.color = hit_tint
+		_place_free(puff, at + Vector2(_rng.randf_range(-10.0, 10.0), _rng.randf_range(-14.0, 14.0)),
+			draw_z + z_front, 1.0)
+
+
+## Dust where a body slams into a surface at [param at] (world) whose normal is
+## [param normal] (up for the ground), with [param strength] 0..1, drawn at [param draw_z].
+func puff_impact(at: Vector2, normal: Vector2, strength: float, draw_z: int) -> void:
+	var s: float = clampf(strength, 0.0, 1.0)
+	var n: Vector2 = normal.normalized() if normal.length() > 0.01 else Vector2.UP
+	var along := Vector2(-n.y, n.x)
+	var count: int = _rng.randi_range(impact_puffs.x, maxi(impact_puffs.x, roundi(lerpf(impact_puffs.x, impact_puffs.y, s))))
+	var floor_like: bool = n.y < -0.6
+	for i: int in count:
+		var side: float = -1.0 if i % 2 == 0 else 1.0
+		var velocity: Vector2 = along * side * impact_spread_speed * lerpf(0.4, 1.0, s) * _rng.randf_range(0.3, 1.0) \
+			+ n * rise_speed * _rng.randf_range(0.5, 2.5)
+		var spot: Vector2 = at + along * side * _rng.randf_range(2.0, scatter * 1.5)
+		var puff: Dictionary = _spawn(spot, velocity, lerpf(impact_scale.x, impact_scale.y, s),
+			lerpf(impact_alpha.x, impact_alpha.y, s), draw_z, floor_like)
+		if not puff.is_empty():
+			puff.color = impact_tint
+		if not floor_like:
+			# Against a wall: centered on the contact, not sunk into a ground line.
+			_place_free(puff, spot + n * 6.0, draw_z + (z_front if _rng.randf() < front_share else z_behind), 1.0)
+
+
+## Re-places a puff made by _spawn at [param at] (not sunk to a ground line), at z
+## [param z], its opacity times [param alpha_scale].
+func _place_free(puff: Dictionary, at: Vector2, z: int, alpha_scale: float) -> void:
+	if puff.is_empty():
+		return
+	var sprite: Sprite2D = puff.sprite
+	sprite.global_position = at
+	sprite.z_index = z
+	puff.alpha = float(puff.alpha) * alpha_scale
+	_pose(puff, 0.0)
 
 
 func _on_footstep(at: Vector2, strength: float, draw_z: int) -> void:
@@ -113,6 +186,7 @@ func puff_steam(at: Vector2, z: int, strength: float = 1.0) -> void:
 	puff.life = _rng.randf_range(steam_life.x, steam_life.y)
 	puff.aspect = _rng.randf_range(steam_aspect.x, steam_aspect.y)
 	puff.steam = true
+	puff.color = steam_tint
 	puff.phase = _rng.randf() * TAU
 	_pose(puff, 0.0)
 
@@ -153,6 +227,7 @@ func _spawn(at: Vector2, velocity: Vector2, size: float, alpha: float, draw_z: i
 	puff.alpha = alpha
 	puff.spin = _rng.randf_range(-0.3, 0.3)
 	puff.steam = false
+	puff.color = tint
 	puff.phase = 0.0
 	_pose(puff, 0.0)
 	return puff
@@ -187,5 +262,5 @@ func _pose(puff: Dictionary, t: float) -> void:
 	sprite.scale = Vector2(grow * float(puff.aspect), grow)
 	# Quick fade in, slow fade out (steam fades in more gently).
 	var a: float = float(puff.alpha) * minf(t / (0.3 if steam else 0.15), 1.0) * (1.0 - smoothstep(0.3, 1.0, t))
-	var color: Color = steam_tint if steam else tint
+	var color: Color = puff.get("color", tint)
 	sprite.modulate = Color(color.r, color.g, color.b, a)

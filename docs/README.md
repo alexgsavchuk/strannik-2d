@@ -24,14 +24,16 @@ Agents keep these in sync with the code and may edit them freely.
 |---|---|
 | `tech/architecture.md` | Engine settings, planned code layout, rendering, art pipeline, git/LFS |
 | `tech/world_generation.md` | World generation proof of concept: pieces, steps, tileset |
-| `tech/characters.md` | Limb rig, animations and blending, gear overlays, player controller, NPCs (bandits: spawning, wandering, idle acts), input actions, follow camera, smooth motion, footstep and landing dust |
+| `tech/characters.md` | Limb rig, animations and blending, gear overlays, player controller, NPCs (bandits: spawning, wandering, idle acts, outfits), physics ragdoll, input actions, follow camera, smooth motion, dust (footsteps, landings, hits, impacts) |
 | `tech/combat.md` | Quick belt, drawing from the backpack, sword swings, blocking; melee hits, impact effects |
 | `tech/hud.md` | HUD windows: character frame, equipment, backpack, loot; opening, closing, dragging, no overlap |
 | `tech/items.md` | Item data (type, rarity, material, worth), inventories, the player's worn items and backpack, loot tables |
-| `tech/audio.md` | Sound pool, footstep sounds, coin sounds |
+| `tech/gore.md` | Blood: drops, splats and stains from hits, the battle haze, blood on enemies (by health lost) and on the player (by blows, fading out of combat) |
+| `tech/audio.md` | Sound pool, footsteps, landings and impacts, jump, coin sounds, combat sounds (swings, splats, grunts), item sound, music (day/night, combat), owls, crickets |
 | `tech/interaction.md` | Custom cursors, hovering interactables (bushes): highlight and tooltip |
 | `tech/pickups.md` | Gold coins: pickup data, spin/glow/shimmer/sparks/hops, collection, pools, scattering in the test level |
-| `tech/day_night.md` | Clock, sky, sun, stars, world tint, depth haze, lens flare, vignette, color filter, film grain, filter sliders, fireflies (off) |
+| `tech/day_night.md` | Clock, sky, sun, stars, clouds, world tint, depth haze, lens flare, vignette, color filter, film grain, filter sliders, fireflies (off) |
+| `tech/weather.md` | Weather stages (clear to heavy rain), cloud cover's effect on sun, sky and colours, foreground clouds, rain |
 | `tech/factions.md` | Planned faction/god architecture (not built yet) |
 
 ## Status

@@ -18,6 +18,9 @@ signal posed
 signal footstep(at: Vector2, strength: float, draw_z: int)
 ## The character landed. [param strength] 0.25..1 grows with the fall speed.
 signal landed(at: Vector2, strength: float, draw_z: int)
+## The body slammed into a surface (knocked into a wall, or a ragdoll part hitting the
+## ground): [param at] on the surface, its [param normal], [param strength] 0..1.
+signal impacted(at: Vector2, normal: Vector2, strength: float, draw_z: int)
 
 const LIBRARY := &"humanoid"
 ## Order of the pose array: one rotation per bone, then the hip position (x, y).
@@ -33,6 +36,18 @@ const POSE_SIZE := 17
 ## Hit reaction springs, in this order (see "Hit reactions").
 enum Spring { TORSO, HEAD, ARM_BACK, ARM_FRONT, FOREARM_BACK, FOREARM_FRONT }
 const HIT_FLASH_SHADER: Shader = preload("res://assets/shaders/hit_flash.gdshader")
+const BLOOD_OVERLAY: Texture2D = preload("res://assets/effects/blood/blood_overlay.png")
+## Blood splats for a severed neck (see [method show_decapitation]).
+const STUMP_TEXTURES: Array[Texture2D] = [
+	preload("res://assets/effects/blood/splat_1.png"), preload("res://assets/effects/blood/splat_2.png"),
+	preload("res://assets/effects/blood/splat_3.png"), preload("res://assets/effects/blood/splat_4.png"),
+	preload("res://assets/effects/blood/splat_5.png"),
+]
+## Soaks: a flat top edge with drips hanging off it, laid along the cut.
+const CUT_TEXTURES: Array[Texture2D] = [
+	preload("res://assets/effects/blood/soak_1.png"), preload("res://assets/effects/blood/soak_2.png"),
+	preload("res://assets/effects/blood/soak_3.png"), preload("res://assets/effects/blood/soak_5.png"),
+]
 
 ## Ground velocity of the character, px/s.
 var velocity: Vector2 = Vector2.ZERO
@@ -165,6 +180,10 @@ var knock_direction: float = 0.0
 @export_range(0.05, 1.0) var bounce_damping: float = 0.35
 
 var _bones: Array[Bone2D] = []
+## Each bone's global transform after the last pose and the one before (BONES order), so a
+## ragdoll can start with the bones' motion (see get_bone_motion).
+var _bones_now: Array[Transform2D] = []
+var _bones_before: Array[Transform2D] = []
 var _rest: PackedFloat32Array
 var _library: AnimationLibrary
 var _tracks: Dictionary = {}  # StringName -> PackedInt32Array (track per pose slot, -1 = none)
@@ -198,6 +217,9 @@ var _last_velocity: Vector2 = Vector2.ZERO
 var _skip_accel: int = 0
 var _flash: float = 0.0
 var _flash_material: ShaderMaterial
+var _blood_tint: float = 0.0
+var _blood_amount: float = 0.0
+var _fade: float = 1.0
 
 @onready var _player: AnimationPlayer = $AnimationPlayer
 
@@ -211,6 +233,8 @@ func _ready() -> void:
 	_flash_material = ShaderMaterial.new()
 	_flash_material.shader = HIT_FLASH_SHADER
 	_flash_material.set_shader_parameter(&"flash_color", flash_color)
+	_flash_material.set_shader_parameter(&"blood_overlay", BLOOD_OVERLAY)
+	_flash_material.set_shader_parameter(&"blood_seed", Vector2(randf(), randf()))
 	painter.material = _flash_material
 	add_child(painter)
 	painter.setup(self)
@@ -228,6 +252,11 @@ func _ready() -> void:
 ## [param strength] 0..1.
 func notify_bumped(strength: float) -> void:
 	_squash_velocity += bounce_squash * 0.35 * clampf(strength, 0.0, 1.0) * sqrt(bounce_stiffness) * 1.4
+
+
+## Call when the body slams into a surface (see [signal impacted]).
+func notify_impact(at: Vector2, normal: Vector2, strength: float) -> void:
+	impacted.emit(at, normal, clampf(strength, 0.0, 1.0), _draw_z())
 
 
 ## Call when the character touches down; [param impact_speed] is the downward speed in px/s.
@@ -258,6 +287,7 @@ func _physics_process(delta: float) -> void:
 	_apply_arm_overrides()
 	_apply_reactions(delta)
 	posed.emit()
+	_record_bones()
 
 
 func _process(delta: float) -> void:
@@ -265,12 +295,115 @@ func _process(delta: float) -> void:
 		_flash = maxf(_flash - delta / maxf(flash_time, 0.001), 0.0)
 		# Holds near full for a moment, then fades.
 		_flash_material.set_shader_parameter(&"flash", smoothstep(0.0, 0.6, _flash) * flash_amount)
+	if _blood_amount > 0.0 or _blood_tint > 0.0:
+		# Its own fade (and its owner's), so the shader can tell the faint swing trail apart.
+		var fade: float = 1.0
+		var node: Node = self
+		while node is CanvasItem:
+			fade *= (node as CanvasItem).modulate.a
+			node = node.get_parent()
+		if not is_equal_approx(fade, _fade):
+			_fade = fade
+			_flash_material.set_shader_parameter(&"fade", fade)
 
 
 ## Flashes the character white ([member flash_color]) for [member flash_time].
 func flash() -> void:
 	_flash = 1.0
 	_flash_material.set_shader_parameter(&"flash", flash_amount)
+
+
+## Where its head turns from (the Head bone, at the neck), world: the point another
+## character looks at to look it in the face, since looks are measured from there too.
+func get_head_position() -> Vector2:
+	return _bones[2].global_position
+
+
+## Blood on the body (hit_flash.gdshader): [param tint] 0..1 reddens it, [param amount]
+## 0..1 lays more and more blood blotches over it (body, gear and held items).
+## Makes the head look cut off. Along each side of the cut, soaks (a flat top edge with
+## drips) lie with their edge on the cut and drip away from it (down the chest; onto the
+## head); around them, splats of varying size, turn and opacity (their solid middle is
+## about a third of their width) spread the wound, some faint and wide, some small, dark
+## and opaque. All are drawn by the painter like any part. [param color] multiplies the
+## light-red painted textures.
+func show_decapitation(color: Color = Color(0.5, 0.06, 0.06)) -> void:
+	var torso: Bone2D = find_child("Torso") as Bone2D
+	var head: Bone2D = find_child("Head") as Bone2D
+	var dark: Color = color.darkened(0.3)
+	if torso != null:
+		var end: float = torso.get_length()
+		# Wide, faint splats down the chest and shoulders.
+		for i: int in 3:
+			_add_stump(torso, STUMP_TEXTURES, Vector2(end - randf_range(10.0, 26.0), randf_range(-14.0, 14.0)),
+					color, randf_range(80.0, 115.0), randf_range(0.3, 0.5), 123)
+		# Mid splats around the neck.
+		for i: int in 4:
+			_add_stump(torso, STUMP_TEXTURES, Vector2(end - randf_range(0.0, 12.0), randf_range(-11.0, 11.0)),
+					color, randf_range(50.0, 75.0), randf_range(0.55, 0.85), 124)
+		# The cut: soaks dripping down the chest (texture down = the bone's -x), and small
+		# dark splats right on it.
+		_add_cut(torso, Vector2(end + 1.0, randf_range(-3.0, 3.0)), PI * 0.5, color, randf_range(28.0, 34.0), 0.95, 125)
+		_add_cut(torso, Vector2(end - 1.0, randf_range(-6.0, 6.0)), PI * 0.5, dark, randf_range(20.0, 26.0), 0.7, 126)
+		for i: int in 2:
+			_add_stump(torso, STUMP_TEXTURES, Vector2(end - randf_range(-1.0, 4.0), randf_range(-8.0, 8.0)),
+					dark, randf_range(34.0, 48.0), 1.0, 126)
+	if head != null:
+		# Kept near the cut (the head is small: bigger ones would cover the face).
+		for i: int in 2:
+			_add_stump(head, STUMP_TEXTURES, Vector2(randf_range(-2.0, 3.0), randf_range(-8.0, 8.0)),
+					color, randf_range(30.0, 42.0), randf_range(0.35, 0.55), 124)
+		# Dripping onto the head (texture down = the head bone's +x).
+		_add_cut(head, Vector2(-2.0, randf_range(-2.0, 2.0)), -PI * 0.5, color, randf_range(20.0, 26.0), 0.9, 125)
+		_add_stump(head, STUMP_TEXTURES, Vector2(randf_range(-3.0, 0.0), randf_range(-5.0, 5.0)),
+				dark, randf_range(24.0, 32.0), 1.0, 126)
+
+
+## One splat from [param textures], [param size] px wide, centred at [param at] in
+## [param bone]'s frame, turned at random, at [param opacity] and z [param z] (over the
+## torso, its gear (115) and the head (120)).
+func _add_stump(bone: Bone2D, textures: Array[Texture2D], at: Vector2, color: Color, size: float,
+		opacity: float, z: int) -> void:
+	var sprite: Sprite2D = _stump_sprite(textures, color, size, opacity, z)
+	sprite.position = at
+	sprite.rotation = randf() * TAU
+	bone.add_child(sprite)
+
+
+## A soak with its flat top edge at [param at], drips pointing [param turn] (radians from the
+## texture's down, in the bone's frame), slightly tilted.
+func _add_cut(bone: Bone2D, at: Vector2, turn: float, color: Color, size: float, opacity: float, z: int) -> void:
+	var sprite: Sprite2D = _stump_sprite(CUT_TEXTURES, color, size, opacity, z)
+	sprite.centered = false
+	sprite.offset = Vector2(-sprite.texture.get_width() * 0.5, 0.0)
+	sprite.position = at
+	sprite.rotation = turn + randf_range(-0.15, 0.15)
+	bone.add_child(sprite)
+
+
+func _stump_sprite(textures: Array[Texture2D], color: Color, size: float, opacity: float, z: int) -> Sprite2D:
+	var sprite := Sprite2D.new()
+	sprite.name = "Stump"
+	# Clipped to the body's outline by the painter (RigPainter overlays).
+	sprite.set_meta(RigPainter.OVERLAY_META, true)
+	sprite.texture = textures[randi() % textures.size()]
+	sprite.flip_h = randf() < 0.5
+	var scale_x: float = size / float(sprite.texture.get_width())
+	sprite.scale = Vector2(scale_x, scale_x * randf_range(0.85, 1.15))
+	sprite.self_modulate = Color(color, opacity)
+	sprite.z_index = z
+	return sprite
+
+
+func set_blood(tint: float, amount: float) -> void:
+	_blood_tint = clampf(tint, 0.0, 1.0)
+	_blood_amount = clampf(amount, 0.0, 1.0)
+	_flash_material.set_shader_parameter(&"blood_tint", _blood_tint)
+	_flash_material.set_shader_parameter(&"blood_amount", _blood_amount)
+
+
+func get_blood_amount() -> float:
+	return _blood_amount
 
 
 ## Bends the body for a hit pushing along [param direction] (world, unit) with
@@ -652,3 +785,18 @@ func _meta(anim_name: StringName, key: StringName, fallback: float) -> float:
 	if not _library.has_animation(anim_name):
 		return fallback
 	return float(_library.get_animation(anim_name).get_meta(key, fallback))
+
+
+func _record_bones() -> void:
+	_bones_before = _bones_now
+	var now: Array[Transform2D] = []
+	for bone: Bone2D in _bones:
+		now.append(bone.global_transform)
+	_bones_now = now
+
+
+## The bones (BONES order), their global transforms after the last pose, and after the
+## pose before it: [Array[Bone2D], Array[Transform2D] now, Array[Transform2D] before]. The
+## "before" list is empty if the rig has posed only once.
+func get_bone_motion() -> Array:
+	return [_bones, _bones_now, _bones_before]

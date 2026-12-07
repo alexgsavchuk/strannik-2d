@@ -7,7 +7,7 @@
 script = ExtResource("1")
 display_name = "Poop"
 type = 0
-rarity = 0
+rarity = 3
 material = ""
 subtype = ""
 description = "Bandit droppings, still faintly warm. Why are you carrying this?"

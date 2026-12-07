@@ -12,6 +12,7 @@ const KEYS := {
 	&"run": [KEY_SHIFT],
 	&"crouch": [KEY_S, KEY_DOWN],
 	&"debug_new_world": [KEY_N],
+	&"debug_rain": [KEY_R],
 	&"toggle_hud": [KEY_ESCAPE],
 	&"toggle_equipment": [KEY_E],
 	&"toggle_backpack": [KEY_B],

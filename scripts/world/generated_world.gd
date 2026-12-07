@@ -78,6 +78,7 @@ var _solid_by_column: Dictionary = {}  # column -> Array[PackedVector2Array]
 
 
 func _ready() -> void:
+	add_to_group(&"generated_world")
 	_assign_depth()
 	for tier: int in _mesa_layers.size():
 		if share_materials_from != null:
@@ -212,6 +213,58 @@ func _build_steps() -> Array[Callable]:
 		_build_plants(layout.bushes, bush_textures, bush_material, _bush_materials, BUSH_SINK, _ground_bushes, _mesa_bushes, "Bush")
 		_build_plants(layout.trees, tree_textures, tree_material, _tree_materials, TREE_SINK, _ground_trees, _mesa_trees, ""))
 	return steps
+
+
+## No mesa behind a point ([method backdrop_depth_at]).
+const NO_BACKDROP: int = 1
+
+
+## The draw depth ("stand_z") of the nearest mesa drawn at [param point] (global), the face a
+## splash flying past the characters would hit; [constant NO_BACKDROP] if only sky is there.
+func backdrop_depth_at(point: Vector2) -> int:
+	if layout == null:
+		return NO_BACKDROP
+	for tier: int in _mesa_layers.size():
+		var layer: TileMapLayer = _mesa_layers[tier]
+		var local: Vector2 = layer.to_local(point)
+		local.y += layout.lift_at(local.x / float(layer.tile_set.tile_size.x), tier)
+		if layer.get_cell_source_id(layer.local_to_map(local)) != -1:
+			return int(layer.get_meta(&"stand_z", 0))
+	return NO_BACKDROP
+
+
+## What a blood stain on [param collider] (a body a ray hit) at [param point] (global) is
+## drawn on and clipped to: the chunk of tiles there (ground or mesa) or the crate's sprite;
+## null if none.
+func stain_surface(collider: Object, point: Vector2) -> CanvasItem:
+	var body: int = _bodies.find(collider)
+	if body >= 0:
+		# Body 0 is the ground (drawn by the first warped layer), body 1 + t mesa tier t.
+		var warped: WarpedTiles = _warped[0] if body == 0 else _warped[_warped_tiers.find(body - 1)]
+		return warped.chunk_at(point)
+	var node := collider as Node
+	if node != null and _crates.is_ancestor_of(node):
+		return node.get_node_or_null(^"Sprite") as CanvasItem
+	return null
+
+
+## The tiles of the nearest mesa drawn at [param point] (global; see backdrop_depth_at),
+## for a stain splashed onto it; null if none.
+func backdrop_surface(point: Vector2) -> CanvasItem:
+	var depth: int = backdrop_depth_at(point)
+	if depth == NO_BACKDROP:
+		return null
+	for tier: int in _mesa_layers.size():
+		if int(_mesa_layers[tier].get_meta(&"stand_z", 0)) == depth:
+			return _warped[_warped_tiers.find(tier)].chunk_at(point)
+	return null
+
+
+## Global x range a stain on [param surface] (from stain_surface) stays within, so it isn't
+## cut by a chunk edge (INF either way for a crate).
+func stain_span(surface: CanvasItem) -> Vector2:
+	var tiles := surface.get_parent() as WarpedTiles
+	return tiles.chunk_span(surface as Node2D) if tiles != null else Vector2(-INF, INF)
 
 
 ## Area covered by the columns (global), from [param headroom] rows above the highest ground down to the last row.

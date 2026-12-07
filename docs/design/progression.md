@@ -21,14 +21,14 @@ Four layers of character growth:
 
 ## 2. Loot & items
 
-- **Pickups: gold and gems** (decided): enemies throw out loot on death (a few gold coins, and sometimes a gem). Items fly out, land on the ground, glint, and are collected automatically and instantly when the player comes close, with a sparkle flash and a "+1 gold" / "+1 gem" popup.
+- **Pickups: gold and gems** (decided): enemies throw out loot on death (a few gold coins, and sometimes a gem). Items fly out, land on the ground, glint, and are collected automatically and instantly when the player comes close, with a sparkle flash and a "+1 gold" / "+1 gem" popup. Coins from a dying enemy grow in as they burst out, bounce, and can be collected once they have first landed (decided 2026-12-04); they never land inside walls, and near a wall they fly away from it (decided 2026-12-05).
 - **Scattered gold** (decided 2026-12-02): gold coins also lie scattered in the world. Coins spin, glow faintly gold and cast a soft gold light (most visible at night), shimmer white, sparkle and hop now and then; collecting one makes a brief gold glow and light flash, a quick spinning flash at a random angle, and a few small sparks that fall, with no popup text (decided 2026-12-02, replacing the "+1 gold" popup for coins).
 - **Data-driven** (decided): every item is defined as data, not hard-coded.
 - **Item fields** (decided 2026-12-03): name, type (treasure, belt, ammo…), rarity, material (for crafted items), description and worth in gold. Some items stack.
-- **Rarity** (decided 2026-12-03): common, uncommon and rare for now.
+- **Rarity** (decided 2026-12-03): common, uncommon and rare for now, plus junk for next-to-worthless items such as droppings (decided 2026-12-06).
 - **Tooltips** (decided 2026-12-03): hovering an item shows its name, rarity, type, material, description and worth; for a stack, the total worth with one item's worth after it in parentheses.
 - **Gold** (decided 2026-12-03): the gold count is shown at the bottom of the backpack panel.
-- **Looting** (decided 2026-12-03): looting something (a corpse, chest, bush…) opens a loot window listing each stack (icon, name, type); items are taken with Loot All, or per row: double-click or Shift-click takes the whole stack into the backpack, right-click takes one, dragging places it in a chosen slot; a single click does nothing (decided 2026-12-03).
+- **Looting** (decided 2026-12-03): looting something (a corpse, chest, bush…) opens a loot window listing each stack (icon, name, type); items are taken with Loot All, or per row: double-click or Shift-click takes the whole stack into the backpack, dragging places it in a chosen slot; a single click and a right-click do nothing (decided 2026-12-03; right-click no longer takes one, 2026-12-05). Taking loot into the backpack (or onto the body) and equipping an item make a sound (decided 2026-12-06).
 - **TBD:** Where gems are shown and what gold and gems are spent on; drop amounts move into loot tables once those exist.
 - **To define:** base weapon types, stat affixes, loot tables per enemy/area.
 
@@ -37,5 +37,5 @@ Four layers of character growth:
 - **Equipment slots** on the character for weapons and gear.
 - **Backpacks/bags** add carrying slots, WoW style; better bags are themselves loot.
 - **Stashes** at hubs for long-term storage.
-- **Windows** (decided 2026-12-03): a character frame (level) is always shown top-left; Equipment (E) and Backpack (B) windows open and close with their key. Windows can be dragged, stay on screen with a margin, never overlap, and close with their X, their key, or Esc (all at once).
+- **Windows** (decided 2026-12-03): a character frame is always shown top-left; it will show the level and other character stats, but for now it shows nothing (the level number is hidden, decided 2026-12-06); Equipment (E) and Backpack (B) windows open and close with their key. Windows can be dragged, stay on screen with a margin, never overlap, and close with their X, their key, or Esc (all at once).
 - **Controls** (decided 2026-12-03): drag or click to move a stack (onto the same item merges, onto another swaps); Shift-click takes half; right-click takes one (again: one more); double-click equips or unequips. A worn bag can't be taken off while its contents would have nowhere to go. While an item is held, the cursor is a grabbing hand and the empty slot it would drop into is darkened.

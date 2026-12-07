@@ -22,7 +22,7 @@ _Ported from the 3D project (`strannik-2`) on 2026-12-01 and adapted for 2D. The
 
 Hovering the cursor over a nearby interactable (or standing next to it) highlights it and shows its name as a tooltip above it. For now (decided 2026-12-02) hovering within reach brightens it slightly and the cursor turns into a hand; the white outline and standing-next-to-it highlight are not built yet. Corpses can be inspected the same way.
 
-**Interact key** (decided 2026-12-03): F acts on the hovered interactable. For now that opens its loot window (see `progression.md`, Loot & items). Clicking a hovered interactable does the same, instead of swinging (decided 2026-12-03). Crates are lootable; each item in a crate's loot table has its own chance. The thing being looted stays highlighted while its loot window is open, and once emptied its tooltip adds "(Empty)".
+**Interact key** (decided 2026-12-03): F acts on the hovered interactable. For now that opens its loot window (see `progression.md`, Loot & items). Clicking a hovered interactable does the same, instead of swinging (decided 2026-12-03), except while fighting (mid-swing, or within 1.5 s of the last swing), when a click swings (decided 2026-12-04). Crates are lootable; each item in a crate's loot table has its own chance. The thing being looted stays highlighted while its loot window is open, and once emptied its tooltip adds "(Empty)".
 
 ## 4. Input (decided)
 
@@ -60,15 +60,17 @@ Movement and traversal are a core part of play, not just getting from fight to f
 Every shot and hit should feel heavy and consequential.
 
 **Decided feedback:**
-- **Screen shake plus zoom punch** (decided 2026-12-01): light screen shake on shots and hits, and a brief camera zoom punch on big hits.
+- **Screen shake and camera pop** (decided 2026-12-01, updated 2026-12-04): light screen shake on shots and hits; every melee hit on an enemy pops the camera like a swing (replaces the zoom punch on big hits for melee); big gun hits keep a brief camera zoom punch.
 - Damaged enemies flash white and show a red floating damage number; damage varies a little per hit.
 - Bullets kick up debris and dust from what they hit; guns leave lingering muzzle smoke and eject casings.
-- Killed enemies ragdoll, thrown along the killing hit; heavier weapons throw harder.
-- Characters kick up dust when they walk and run.
+- Killed enemies ragdoll at once (no death animation), thrown along the killing hit; heavier weapons throw harder. Any resting pose is fine as long as it looks natural (decided 2026-12-04).
+- Characters kick up dust when they walk and run. Hits on enemies raise a dust cloud, and bodies kick up dust when they hit a wall or the ground (decided 2026-12-05).
+- **Sounds** (decided 2026-12-05): each sword swing plays a swing sound, varied slightly in pitch and volume; each hit on an enemy plays a splat, and half the time the enemy grunts (one grunt at a time). Jumping, landing, and bodies slamming into the ground or a wall (knocked back, ragdolling) have their own sounds (decided 2026-12-06). Combat music starts at a random point when a fight starts and fades back into the day/night music 3 s after it ends, over about 5 s (`world.md`).
 - **Melee hits (decided 2026-12-04):** an impact burst at the blade (orange glow, one impact flash, fast streaks, a few small white falling sparks); the target flashes white, is knocked back by the swing's strength, and its body recoils and sways (flinch).
 
 **Gore (decided):** plenty of gibs, blood and gore.
 - Hits spray blood that splats onto the ground, walls and nearby surfaces and stays there for a while, and onto the body itself.
+- **Blood (decided 2026-12-05):** a blow sprays blood drops and flashes a splat over the wound. Most of the blood (about 70/30) sprays back toward the attacker, in a short, high arc of mostly larger drops; it also splashes onto the scenery behind the fight. Stains soak into the surface they land on (its texture shows through) and never show past its edge (decided 2026-12-06). Stains on the ground and walls dry darker and fade after a couple of minutes. A faint red haze gathers over heavy fighting and lingers a while. Enemies grow redder and bloodier the more health they lose. The player, his gear and his weapons get bloodier the more he fights, and it slowly fades once he's been out of combat a while.
 - Hits and deaths throw gibs that bounce and lie around.
 - **Dismemberment:** limbs can be severed (natural with limb-based characters; see `characters.md`). **TBD:** which hits sever which limbs.
 - A gore toggle turns this off.
@@ -100,7 +102,7 @@ Called "Peasant" in game.
 
 ### 9.2 Bandits (decided 2026-12-03, not hostile yet)
 
-- Humans on the shared rig and animations, with their own heads; no backpacks; sizes vary (84–100% of the player).
+- Humans on the shared rig and animations, with their own heads; no backpacks; sizes vary (84–100% of the player). They wear matched outfits in grays and browns: one colour for the whole shirt, one for the whole trousers (decided 2026-12-05). Some (about 40%) wear a sash, in green, red, blue, white, black or gray (decided 2026-12-06).
 - Appear in groups of 1–3 and wander near where they appeared, idling now and then: look around, fidget (scratch head, stretch, hands on hips, loosen arms), hop, squat (and leave droppings), chat with a group mate.
 - **TBD:** hostility (always hostile, or neutral until provoked; see `factions.md`), weapons, and how they fight.
 

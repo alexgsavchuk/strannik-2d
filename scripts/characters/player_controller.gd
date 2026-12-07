@@ -9,6 +9,8 @@ extends CharacterBody2D
 ## Actions: move_left, move_right, jump, run, crouch (see [InputDefaults]).
 
 signal fell_out_of_world
+## Took off on a jump (not a fall off an edge).
+signal jumped
 
 @export_group("Ground")
 @export var walk_speed: float = 180.0
@@ -127,6 +129,14 @@ func knock_back(push: Vector2, stun_time: float) -> void:
 ## launch speed from this controller's gravity and frictions (see [method knock_back]).
 ## [param strength] 0..1 drives the rig's knocked-back pose while it flies.
 func knock_back_by(distance: float, lift: float, stun_time: float, strength: float = 0.0) -> void:
+	var speed: float = knockback_speed(distance, lift, stun_time)
+	_knock_strength = clampf(strength, 0.0, 1.0)
+	knock_back(Vector2(speed * signf(distance), -speed * maxf(lift, 0.0)), stun_time)
+
+
+## The sideways launch speed (px/s) that knocks this character [param distance] px on flat
+## ground (see [method knock_back_by]).
+func knockback_speed(distance: float, lift: float, stun_time: float) -> float:
 	var target: float = absf(distance)
 	var low: float = 0.0
 	var high: float = 4000.0
@@ -136,9 +146,7 @@ func knock_back_by(distance: float, lift: float, stun_time: float, strength: flo
 			low = mid
 		else:
 			high = mid
-	var speed: float = (low + high) * 0.5
-	_knock_strength = clampf(strength, 0.0, 1.0)
-	knock_back(Vector2(speed * signf(distance), -speed * maxf(lift, 0.0)), stun_time)
+	return (low + high) * 0.5
 
 
 ## How far a knockback launched at [param speed] (sideways) carries on flat ground: the
@@ -292,6 +300,8 @@ func _check_knockback_wall(speed_before: float) -> void:
 	_bounce_lock = 0.1
 	var strength: float = clampf(impact / 500.0, 0.15, 0.8)
 	rig.react_to_hit(Vector2(signf(normal.x), 0.0), strength, global_position + Vector2(-normal.x * 16.0, -100.0 * rig.size))
+	rig.notify_impact(global_position + Vector2(-normal.x * 18.0 * rig.size, -70.0 * rig.size),
+		Vector2(signf(normal.x), 0.0), strength)
 	_knock_strength = maxf(_knock_strength, strength)
 
 
@@ -330,6 +340,7 @@ func _update_jump(delta: float) -> void:
 		velocity.y = -jump_speed
 		_buffer = 0.0
 		_coyote = 0.0
+		jumped.emit()
 	elif velocity.y < -jump_speed * jump_cut and not jump_held:
 		velocity.y = -jump_speed * jump_cut
 

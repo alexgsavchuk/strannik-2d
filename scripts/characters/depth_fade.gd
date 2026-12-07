@@ -9,6 +9,12 @@ extends Node
 ## a second [RigPainter] of the same rig (so it always matches his pose) inside a
 ## [CanvasGroup], which fades it as one picture: limbs don't show through each other.
 ## Depth changes are rare (landing on another surface), so the ghost is built per fade.
+## The ghost draws with a copy of the rig's material (hit_flash.gdshader), so it shows the
+## same blood and flash; its `fade` is the ghost's opacity, since the group's fade reaches
+## the parts' vertex alpha, which the shader reads to keep blood off the swing trail.
+
+## What the ghost copies from the rig's material every frame.
+const SYNCED: Array[StringName] = [&"flash", &"blood_tint", &"blood_amount", &"fade"]
 
 ## Length (s) of a fade.
 @export var fade_time: float = 0.3
@@ -17,6 +23,8 @@ var _body: CanvasItem  # whose z_index is the character's depth
 var _rig: Node2D
 var _target_z: int = 0
 var _ghost: CanvasGroup
+var _ghost_material: ShaderMaterial
+var _rig_material: ShaderMaterial
 var _age: float = 0.0
 var _forward: bool = false
 
@@ -59,6 +67,11 @@ func _process(delta: float) -> void:
 func _update_ghost() -> void:
 	var t: float = smoothstep(0.0, 1.0, _age / fade_time)
 	_ghost.modulate.a = t if _forward else 1.0 - t
+	if _ghost_material != null:
+		for parameter: StringName in SYNCED:
+			_ghost_material.set_shader_parameter(parameter, _rig_material.get_shader_parameter(parameter))
+		var fade: Variant = _rig_material.get_shader_parameter(&"fade")
+		_ghost_material.set_shader_parameter(&"fade", (float(fade) if fade != null else 1.0) * _ghost.modulate.a)
 
 
 ## Ends a fade at once: the character at its target depth, the ghost gone.
@@ -66,6 +79,7 @@ func _finish() -> void:
 	if _ghost != null:
 		_ghost.queue_free()
 		_ghost = null
+		_ghost_material = null
 	if _body != null:
 		_body.z_index = _target_z
 
@@ -76,6 +90,11 @@ func _build_ghost(z: int) -> void:
 	_ghost.z_as_relative = false
 	_ghost.z_index = z + _rig.z_index + RigPainter.RIG_Z
 	var painter := RigPainter.new()
+	var rig_painter: CanvasItem = _rig.get(&"painter") as CanvasItem
+	_rig_material = rig_painter.material as ShaderMaterial if rig_painter != null else null
+	if _rig_material != null:
+		_ghost_material = _rig_material.duplicate() as ShaderMaterial
+		painter.material = _ghost_material
 	painter.setup(_rig)
 	_ghost.add_child(painter)
 	_rig.get_parent().add_child(_ghost)

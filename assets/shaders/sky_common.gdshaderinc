@@ -11,6 +11,8 @@ uniform vec4 sun_color : source_color = vec4(1.0);
 uniform float sun_visibility : hint_range(0.0, 1.0) = 0.0;
 // Pixels at a 1080-pixel-high screen.
 uniform float sun_radius = 46.0;
+// Weather: 0 is the painted sky, 1 is a grey overcast sky (Atmosphere sets it).
+uniform float overcast : hint_range(0.0, 1.0) = 0.0;
 
 // Screen fraction to pixels at a 1080-pixel-high screen.
 vec2 to_reference_px(vec2 uv) {
@@ -20,7 +22,11 @@ vec2 to_reference_px(vec2 uv) {
 vec3 painted_sky(vec2 uv) {
 	// The painted edges have a few stray pixels, so stay just inside them.
 	vec2 inside = mix(vec2(0.01), vec2(0.99), uv);
-	return mix(textureLod(sky_a, inside, 0.0).rgb, textureLod(sky_b, inside, 0.0).rgb, blend);
+	vec3 sky = mix(textureLod(sky_a, inside, 0.0).rgb, textureLod(sky_b, inside, 0.0).rgb, blend);
+	// Overcast: mostly grey, a little darker, flatter toward the top.
+	float grey = dot(sky, vec3(0.299, 0.587, 0.114));
+	vec3 cloud = vec3(grey * 0.9 + 0.03) * mix(vec3(1.0), vec3(0.96, 0.98, 1.04), 0.5);
+	return mix(sky, cloud, overcast * 0.65);
 }
 
 // Wide sky glow, a softer near glow, and a bright, tight halo hugging the disk, so the

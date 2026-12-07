@@ -21,7 +21,7 @@ Item data, inventories and the player's worn items. The HUD side is in `hud.md`.
 |---|---|
 | `display_name` | Shown name |
 | `type` | Treasure, Ammo, Backpack, Belt, Head, Face, Neck, Shoulders, Chest, Hands, Legs, Feet, Ring, Trinket |
-| `rarity` | Common, Uncommon, Rare |
+| `rarity` | Common, Uncommon, Rare, Junk (next to worthless, e.g. the poop; since 2026-12-06, last in the enum so saved values keep their meaning) |
 | `material` | For crafted items, e.g. "Iron", "Wool" (empty: not applicable) |
 | `subtype` | Detail after the type, e.g. "9mm" (empty: none) |
 | `description` | Tooltip text |
@@ -42,6 +42,12 @@ Item data, inventories and the player's worn items. The HUD side is in `hud.md`.
 | Iron 9mm Rounds | Ammo (9mm) | Common | Iron | 5 | 250 | – |
 | Green Sash | Belt | Common | Wool | 12 | 1 | `belt_sash_green.tres` |
 | Red Sash | Belt | Common | Wool | 15 | 1 | `belt_sash_red.tres` (same placement as the green one) |
+| Blue Sash | Belt | Common | Wool | 14 | 1 | `belt_sash_blue.tres` |
+| White Sash | Belt | Common | Linen | 10 | 1 | `belt_sash_white.tres` |
+| Black Sash | Belt | Common | Wool | 13 | 1 | `belt_sash_black.tres` |
+| Gray Sash | Belt | Common | Wool | 8 | 1 | `belt_sash_gray.tres` |
+
+The blue, white, black and gray sashes (2026-12-06; same placement as the red one) are recoloured from the red sash's art, worn sprite and icon: each sash pixel takes the new colour × its brightness relative to the sash's average, with the contrast softened for white. Only bandits wear them so far (`characters.md`, NPC look); they are in no loot table yet.
 | Small Backpack | Backpack | Common | Canvas | 30 | 1 | `backpack_small.tres`, 28 bag slots |
 
 ## Inventories

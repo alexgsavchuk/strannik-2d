@@ -30,6 +30,12 @@ var _rise_speed: float = 0.0
 var _squash: float = 0.0
 var _next_bounce: float = 0.0
 var _next_shimmer: float = 0.0
+## False while a popped coin is still in its first flight (see [method pop]).
+var collectable: bool = true
+var _drift: float = 0.0  # sideways speed (px/s) while in the air after a pop
+var _drift_limits: Vector2 = Vector2(-INF, INF)  # global x it stays within while drifting
+var _grow_age: float = INF  # time since a pop started growing it in
+var _popped: bool = false  # bouncing livelier after a pop
 var _shimmer_age: float = INF
 var _next_spark: float = 0.0
 var _spark_age: float = INF
@@ -86,6 +92,11 @@ func setup(new_definition: PickupDefinition, rest_point: Vector2, draw_z: int, s
 	_time = 0.0
 	_height = 0.0
 	_rise_speed = 0.0
+	collectable = true
+	_drift = 0.0
+	_drift_limits = Vector2(-INF, INF)
+	_grow_age = INF
+	_popped = false
 	_squash = 0.0
 	needs_ground_check = true
 	_next_bounce = _rng.randf_range(0.2, definition.bounce_interval.y)
@@ -97,10 +108,18 @@ func setup(new_definition: PickupDefinition, rest_point: Vector2, draw_z: int, s
 	_pose()
 
 
-## Throws it up from where it rests at [param speed] (px/s): e.g. coins dropped by a death.
-func pop(speed: float) -> void:
+## Pops it out (coins dropped by a death): it grows in quickly from small, flies up at
+## [param speed] and sideways at [param drift] (px/s), bounces once or twice where it
+## lands, and can't be collected until it first touches the ground. While drifting it
+## stays between [param limits] (global x, min and max: walls), bouncing back off them.
+func pop(speed: float, drift: float = 0.0, limits: Vector2 = Vector2(-INF, INF)) -> void:
 	_rise_speed = speed
 	_height = 0.001
+	_drift = drift
+	_drift_limits = limits
+	_grow_age = 0.0
+	_popped = true
+	collectable = false
 
 
 ## Hides it and makes it free for reuse.
@@ -153,14 +172,28 @@ func tick(delta: float) -> void:
 
 
 func _update_bounce(delta: float) -> void:
+	_grow_age += delta
 	if _height > 0.0 or _rise_speed > 0.0:
 		_rise_speed -= definition.bounce_gravity * delta
 		_height += _rise_speed * delta
+		if _drift != 0.0:
+			global_position.x += _drift * delta
+			if global_position.x < _drift_limits.x or global_position.x > _drift_limits.y:
+				# Hit a wall: back off it, bouncing back a little.
+				global_position.x = clampf(global_position.x, _drift_limits.x, _drift_limits.y)
+				_drift = -_drift * 0.35
 		if _height <= 0.0:
 			var impact: float = -_rise_speed
 			landed_speed = impact
 			_height = 0.0
-			_rise_speed = impact * definition.bounce_rebound if impact > 90.0 else 0.0
+			collectable = true
+			# A popped coin bounces livelier (once or twice) and slows its drift each time.
+			var rebound: float = maxf(definition.bounce_rebound, 0.5) if _popped else definition.bounce_rebound
+			_drift *= 0.45
+			_rise_speed = impact * rebound if impact > 90.0 else 0.0
+			if _rise_speed == 0.0:
+				_drift = 0.0
+				_popped = false
 			_squash = clampf(impact / 1200.0, 0.0, 0.25)
 			needs_ground_check = true
 	elif _time >= _next_bounce:
@@ -219,6 +252,12 @@ func _update_spark(delta: float) -> void:
 
 func _pose() -> void:
 	_body.position = Vector2(0.0, -_height)
+	# Growing in after a pop: from small, overshooting a little, settling at full size.
+	var grow: float = 1.0
+	if _grow_age < 0.22:
+		var t: float = _grow_age / 0.22
+		grow = lerpf(0.2, 1.0, 1.0 - pow(1.0 - t, 3.0)) + sin(t * PI) * 0.15
+	_body.scale = Vector2.ONE * grow
 	_sprite.scale = Vector2(1.0 + _squash, 1.0 - _squash) * definition.scale
 	var pulse: float = 1.0 - definition.glow_pulse * (0.5 + 0.5 * sin(_time * definition.glow_pulse_speed + _glow_phase))
 	var glow: Color = definition.glow_color

@@ -9,15 +9,19 @@ extends Node2D
 ## The NPC body (an [NpcController] with the shared rig).
 ## One of its NPCs died (for loot drops and the like).
 signal npc_died(npc: NpcController)
+## One of its NPCs lost its head (see NpcController.decapitated).
+signal npc_decapitated(npc: NpcController)
 
 @export var npc_scene: PackedScene
 ## Kinds of NPC; each group picks one at random.
 @export var definitions: Array[NpcDefinition] = []
+## The enemies ([EnemyRoster]): its kinds join the definitions above.
+@export var enemies: EnemyRoster
 ## One group per this many columns of world.
 @export var columns_per_group: int = 30
 ## Columns either side of the player's start kept free of NPCs.
 @export var keep_clear: int = 8
-## Footstep dust and sounds for NPCs (optional). NPC footsteps play only on screen, a
+## Footstep dust and sounds for NPCs (optional; their landings and impacts too). NPC footsteps play only on screen, a
 ## little quieter than the player's.
 @export var dust: DustPuffs
 @export var footsteps: FootstepAudio
@@ -34,7 +38,10 @@ var _count: int = 0
 ## Adds groups to [param world] (a segment just built from [param layout]), leaving the
 ## columns around [param clear_column] free (-1: none). Others' NPCs stay: see [method clear].
 func populate(world: GeneratedWorld, layout: WorldLayout, clear_column: int = -1) -> void:
-	if npc_scene == null or definitions.is_empty():
+	var kinds: Array[NpcDefinition] = definitions.duplicate()
+	if enemies != null:
+		kinds.append_array(enemies.enemies)
+	if npc_scene == null or kinds.is_empty():
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = layout.world_seed * 7919 + 17  # its own sequence, the same for a seed
@@ -45,7 +52,7 @@ func populate(world: GeneratedWorld, layout: WorldLayout, clear_column: int = -1
 	var kill_y: float = world.get_bounds().end.y
 	var groups: int = maxi(layout.width() / maxi(columns_per_group, 1), 1)
 	for spot: Dictionary in world.get_pickup_spots(groups, rng, skip):
-		var definition: NpcDefinition = definitions[rng.randi_range(0, definitions.size() - 1)]
+		var definition: NpcDefinition = kinds[rng.randi_range(0, kinds.size() - 1)]
 		if definition == null:
 			continue
 		var size: int = rng.randi_range(maxi(definition.min_group_size, 1),
@@ -89,6 +96,7 @@ func clear() -> void:
 
 func _watch(npc: NpcController) -> void:
 	npc.died.connect(func(dead: NpcController) -> void: npc_died.emit(dead))
+	npc.decapitated.connect(func(dead: NpcController) -> void: npc_decapitated.emit(dead))
 	if dust != null:
 		dust.watch(npc.rig)
 	if droppings != null:
@@ -97,6 +105,12 @@ func _watch(npc: NpcController) -> void:
 		npc.rig.footstep.connect(func(at: Vector2, strength: float, draw_z: int) -> void:
 			if _on_screen(at):
 				footsteps.play_step(at, strength, footstep_volume_db))
+		npc.rig.landed.connect(func(at: Vector2, strength: float, _z: int) -> void:
+			if _on_screen(at):
+				footsteps.play_impact(at, strength, footstep_volume_db))
+		npc.rig.impacted.connect(func(at: Vector2, _normal: Vector2, strength: float, _z: int) -> void:
+			if _on_screen(at):
+				footsteps.play_impact(at, strength, footstep_volume_db))
 
 
 func _on_screen(point: Vector2) -> bool:

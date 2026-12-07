@@ -9,7 +9,7 @@ The game's HUD: painted wooden windows over the world. Debug panels (wind, time,
 | `scenes/ui/game_hud.tscn` | `GameHud` (CanvasLayer, layer 11) with the four panels as children |
 | `scripts/ui/game_hud.gd` | `GameHud`: opens, closes and places the panels |
 | `scripts/ui/hud_panel.gd` | `HudPanel` (TextureRect): one window, with title, X button and dragging |
-| `scripts/ui/character_frame.gd` | `CharacterFrame`: the top-left frame and the level number |
+| `scripts/ui/character_frame.gd` | `CharacterFrame`: the top-left frame (and the level number, hidden) |
 | `scripts/ui/backpack_panel.gd` | `BackpackPanel`: the gold count |
 | `scripts/ui/equipment_panel.gd` | `EquipmentPanel`: worn items over their painted slots |
 | `scripts/ui/loot_panel.gd` | `LootPanel`: "Loot: <name>" title, item rows, Loot All button, auto-close |
@@ -22,7 +22,7 @@ The game's HUD: painted wooden windows over the world. Debug panels (wind, time,
 
 | Panel | Opens | Starts at | Text drawn in code |
 |---|---|---|---|
-| Character frame | Always shown; it can't be closed | Top-left | The level (`set_level`, 1 for now) in the top small circle, plus a "Level N" tooltip. The big circle and the two lower circles are placeholders. |
+| Character frame | Always shown; it can't be closed | Top-left | The top small circle can show the level (`set_level`, 1 for now) with a "Level N" tooltip, but `show_level` is off: hidden since 2026-12-06, so the circle is empty. The big circle and the two lower circles are placeholders. |
 | Equipment | `toggle_equipment` (E) | Bottom-left corner | "Equipment" |
 | Backpack | `toggle_backpack` (B) | Bottom-right corner | "Small Backpack" and the gold count beside the coins (`set_gold`). The test level feeds it the collected gold. |
 | Loot | `GameHud.toggle_loot(name, source, looter, contents)` | Top-right corner | "Loot: <name>", and each row's name and type line |
@@ -42,7 +42,7 @@ The game's HUD: painted wooden windows over the world. Debug panels (wind, time,
 - **Slots:** an item draws its icon (its slot background is part of the icon art) and, for stacks, the count in the top-left (bold, 10 px, black outline). An empty slot draws nothing, so the panel's painted slot shows. Hovered icons brighten slightly.
 - **Loot rows:** icon, name (bold, 12 px) and type line ("Ammo · 9mm", gray, 11 px) in a scrolling list inside the sack's inset. A hovered row is lightly highlighted.
 - **Tooltip:** while an item is hovered (and none is on the cursor), `ItemTooltip` shows beside the cursor (on the left if it would leave the screen).
-  - Contents: name (bold), rarity line ("Common Item", "Uncommon Item" in green, "Rare Item" in blue), type line, "Material: …" (if any), the wrapped description, and the gold icon with the stack's worth (worth × count), then for stacks "(220 each)" in a lighter gray (11 px).
+  - Contents: name (bold), rarity line ("Common Item", "Uncommon Item" in green, "Rare Item" in blue, "Junk" in gray), type line, "Material: …" (if any), the wrapped description, and the gold icon with the stack's worth (worth × count), then for stacks "(220 each)" in a lighter gray (11 px).
   - Style: a dark panel (0.13 gray, 93%) with a 1 px border and 3 px corners.
   - It shows at once, with no delay.
 
@@ -56,7 +56,7 @@ The game's HUD: painted wooden windows over the world. Debug panels (wind, time,
 | Drag + release on a slot | Drops it there | Drops it there (backpack or equipment) |
 | Click (release without moving, under 6 px) | The stack stays on the cursor until the next click on a slot | Nothing |
 | Shift + click | Picks up half (rounded down, at least 1) | The whole stack straight into the backpack |
-| Right click | Picks up one; right click on a stack of the same item adds one more to the hand | One straight into the backpack |
+| Right click | Picks up one; right click on a stack of the same item adds one more to the hand | Nothing (since 2026-12-05) |
 | Double click | Equips a backpack item (first empty slot of its type, else the first; what was worn goes where it was) or unequips a worn item into the first empty backpack slot | The whole stack straight into the backpack |
 
 - **Dropping:**
@@ -104,3 +104,7 @@ The game's HUD: painted wooden windows over the world. Debug panels (wind, time,
   - While its panel is open the thing stays highlighted (`InteractionHover.set_selected`), and once its loot is empty its tooltip says "(Empty)" under the name.
   - Something empty from the start shows "Nothing here." and stays open; a panel emptied by taking items closes itself.
 - The debug `Hud` layer starts hidden (`visible = false`; Esc shows it) and is shifted 216 px right (`offset`) to clear the character frame.
+
+## Sound
+
+Taking loot into the backpack (or onto the body) and equipping play `item_equip.wav`: see `audio.md`, "Items" (`ItemHand.item_moved`, `GameHud.item_move_sound`).

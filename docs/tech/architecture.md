@@ -39,7 +39,7 @@ Built so far: skeleton, animations, blending, facing, head/chest look, and gear 
 - Gear overlays: each gear piece is data listing, per body part it covers, (bone, sprite, z-offset, hide mode). Equipping adds sprites as children of the matching bones, layered above the body sprite.
   - **Hide modes:** `none` (layer on top), `partial` (swap the body part to a cut-down variant sprite, or mask it), `full` (hide the body sprite). Body sprites are never deleted, only hidden, so knocked-off or unequipped gear reveals them again.
   - When several pieces cover the same body part, the strongest hide mode wins.
-- Ragdoll and dismemberment: on death, swap the animated rig for physics bodies per limb (e.g. `PhysicalBone2D` or `RigidBody2D` limbs joined with pin joints); severing removes one joint and spawns blood.
+- Ragdoll and dismemberment: on death the animated rig is driven by `PhysicsRagdoll`, a small XPBD solver of its own (one capsule per bone, pins and angle limits; Godot's 2D joints proved too soft), tuned by `RagdollSettings` (see `characters.md`, "Physics ragdoll"). Severing (`PhysicsRagdoll.sever`) detaches one joint; its blood and gameplay use are not built yet. Blood from hits (drops, splats, stains, haze, blood on bodies) is in `gore.md`.
 
 ## Planned terrain (diggable, blastable, vertical)
 

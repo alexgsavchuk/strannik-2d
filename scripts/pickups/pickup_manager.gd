@@ -111,7 +111,7 @@ func _physics_process(_delta: float) -> void:
 		return
 	var box := Rect2(collector.global_position + collect_offset - collect_extents, collect_extents * 2.0)
 	for pickup: Pickup in _pickups:
-		if pickup.active and box.has_point(pickup.get_visual_position()):
+		if pickup.active and pickup.collectable and box.has_point(pickup.get_visual_position()):
 			_collect(pickup)
 
 

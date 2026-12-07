@@ -8,8 +8,9 @@ extends PlayerController
 ##
 ## Squatting, it drops a poop ([signal pooped]) partway through.
 ##
-## It has health ([member NpcDefinition.max_health]), shown by a [HealthBar] over its head
-## (with its name) once hurt; at 0 it dies ([signal died]) and goes limp as a ragdoll at
+## It has health ([member NpcDefinition.health_range], by its size), shown by a [HealthBar] over its head
+## (with its name) once hurt, and gets bloodier (redder, more blood blotches) the more it
+## has lost ([method HumanoidRig.set_blood]); at 0 it dies ([signal died]) and goes limp as a ragdoll at
 ## once ([Ragdoll]), carrying its knockback (with death_animations_enabled, a non-heavy
 ## kill instead lands first and plays a death animation). The body lies a while, fades
 ## and is removed.
@@ -23,6 +24,8 @@ extends PlayerController
 signal pooped(from: Vector2, ground: Vector2, draw_z: int)
 ## Its health reached 0.
 signal died(npc: NpcController)
+## Its head was cut off by the killing blow (after [signal died]; the ragdoll has started).
+signal decapitated(npc: NpcController)
 
 enum Act { IDLE, WALK, LOOK_AROUND, FIDGET, HOP, SQUAT, CHAT, LISTEN, HURT, DEAD }
 enum Fidget { SCRATCH_HEAD, STRETCH, HANDS_ON_HIPS, LOOSEN_ARMS, CHECK_BELT }
@@ -70,6 +73,10 @@ enum Fidget { SCRATCH_HEAD, STRETCH, HANDS_ON_HIPS, LOOSEN_ARMS, CHECK_BELT }
 ## Death animations (collapse, fall, sway, kneel) before the ragdoll. Set aside 2026-12-04:
 ## off, the body goes limp at once, carrying its knockback (the code stays).
 @export var death_animations_enabled: bool = false
+## Dies as a physics ragdoll (PhysicsRagdoll, tuned by ragdoll_settings). Off: the older
+## point-and-stick ragdoll (Ragdoll, set aside 2026-12-04; the code stays).
+@export var physics_ragdoll: bool = true
+@export var ragdoll_settings: RagdollSettings = preload("res://resources/characters/ragdoll_settings.tres")
 ## A wall this close (px, at size 1) ahead or behind rules out toppling that way.
 @export var death_wall_distance: float = 90.0
 ## Once the ragdoll comes to rest, the body lies corpse_time (s), then fades out over
@@ -112,11 +119,18 @@ var max_health: float = 60.0
 var health: float = 60.0
 var _health_bar: HealthBar
 var _ragdoll: Ragdoll = null
+var _physics_ragdoll: PhysicsRagdoll = null
+## Puppet mode (tests): no brain; move_input, run and jump come from these fields.
+var puppet: bool = false
+var puppet_move: float = 0.0
+var puppet_run: bool = false
+var puppet_jump: bool = false  # one tick
+var puppet_hold_jump: bool = false
 var _crowd_timer: float = 0.0
 
 
-## Sets up this member after it's added to the tree: its look (a random head from
-## [param def], its gear) and where it wanders. [param seed_value] seeds its choices.
+## Sets up this member after it's added to the tree: its look (a random head and outfit
+## from [param def], its gear) and where it wanders. [param seed_value] seeds its choices.
 func setup(def: NpcDefinition, home: float, seed_value: int) -> void:
 	definition = def
 	home_x = home
@@ -125,7 +139,7 @@ func setup(def: NpcDefinition, home: float, seed_value: int) -> void:
 	var body_size: float = _rng.randf_range(def.size_range.x, def.size_range.y)
 	set_body_size(body_size)
 	_eye_height = EYE_HEIGHT * body_size
-	max_health = def.max_health
+	max_health = def.health_for(body_size, _rng.randf())
 	health = max_health
 	_health_bar = HealthBar.new()
 	_health_bar.name = "HealthBar"
@@ -141,11 +155,19 @@ func setup(def: NpcDefinition, home: float, seed_value: int) -> void:
 		if head != null:
 			head.texture = def.heads[_rng.randi_range(0, def.heads.size() - 1)]
 			head.offset = def.head_offset
+	if not def.outfits.is_empty():
+		var outfit: NpcOutfit = def.outfits[_rng.randi_range(0, def.outfits.size() - 1)]
+		if outfit != null:
+			outfit.apply(rig, _rng.randf_range(def.outfit_shade.x, def.outfit_shade.y))
 	var equipment: Equipment = rig.get_node_or_null(^"Equipment") as Equipment
 	if equipment != null:
 		for item: GearDefinition in def.gear:
 			if item != null:
 				equipment.equip(item)
+		if not def.belts.is_empty() and _rng.randf() < def.belt_chance:
+			var belt: GearDefinition = def.belts[_rng.randi_range(0, def.belts.size() - 1)]
+			if belt != null:
+				equipment.equip(belt)
 	_dir = 1 if _rng.randf() < 0.5 else -1
 	_look = _ahead(0.0)
 	_start(Act.IDLE)
@@ -158,6 +180,15 @@ func get_look_point() -> Vector2:
 
 ## The brain: fills in the intent for this tick from the current act.
 func _read_intent() -> void:
+	if puppet:
+		# Driven from outside (the ragdoll bench): these fields are the intent.
+		move_input = puppet_move
+		wants_run = puppet_run
+		wants_crouch = false
+		jump_pressed = puppet_jump
+		jump_held = puppet_jump or puppet_hold_jump
+		puppet_jump = false
+		return
 	var delta: float = get_physics_process_delta_time()
 	_timer -= delta
 	_act_time += delta
@@ -218,17 +249,32 @@ func take_hit(hit: MeleeHit) -> void:
 		_end_chat()
 	var strength: float = clampf(hit.strength, 0.0, 1.0)
 	health = maxf(health - float(hit.damage), 0.0)
+	_update_blood()
 	_start(Act.HURT)
 	_attacker = hit.attacker
 	_act_length = lerpf(1.2, 2.2, strength)
+	rig.flash()
+	if health <= 0.0 and physics_ragdoll:
+		# The killing push goes into the ragdoll (at the hit point), not the controller.
+		if _health_bar != null:
+			_health_bar.set_health(health, max_health, true)
+		_die(hit)
+		return
 	knock_back_by(hit.knockback_distance / maxf(rig.size, 0.5), hit.knockback_lift,
 		lerpf(0.2, 0.45, strength), strength)
 	rig.react_to_hit(hit.direction, hit.strength, hit.point)
-	rig.flash()
 	if _health_bar != null:
 		_health_bar.set_health(health, max_health, health <= 0.0)
 	if health <= 0.0:
 		_die(hit)
+
+
+## Bloodier the more health it has lost (see [member NpcDefinition.blood_tint]).
+func _update_blood() -> void:
+	if definition == null:
+		return
+	var lost: float = pow(clampf(1.0 - health / maxf(max_health, 1.0), 0.0, 1.0), maxf(definition.blood_curve, 0.01))
+	rig.set_blood(lost * definition.blood_tint, lost * definition.blood_amount)
 
 
 ## Health gone: no more acts or hits. A heavy blow throws it now; otherwise it dies once it
@@ -237,6 +283,14 @@ func _die(hit: MeleeHit) -> void:
 	_start(Act.DEAD)
 	collision_layer = 0  # nothing can hit it any more
 	died.emit(self)
+	if physics_ragdoll:
+		var speed: float = knockback_speed(hit.knockback_distance / maxf(rig.size, 0.5), hit.knockback_lift, 0.3)
+		var push := Vector2(speed * signf(hit.knockback_distance), -speed * maxf(hit.knockback_lift, 0.0))
+		var ragdoll: PhysicsRagdoll = die_as_ragdoll(RagdollHit.make(hit.point, push,
+				RagdollHit.Kind.HEAVY if hit.heavy else RagdollHit.Kind.MELEE))
+		if definition != null and randf() < definition.decapitation_chance:
+			_decapitate(ragdoll, signf(hit.knockback_distance))
+		return
 	if not death_animations_enabled or (throw_on_heavy_kill and hit.heavy):
 		# Limp at once, moving as the hit knocked it (a tiny push if it wasn't moving, so the
 		# throw path is taken rather than a collapse).
@@ -244,10 +298,35 @@ func _die(hit: MeleeHit) -> void:
 		_begin_death(Ragdoll.Death.COLLAPSE, motion)
 
 
+## Cuts the head off the fresh ragdoll: it flies up and away along the blow ([param side]:
+## -1 left, 1 right), spinning, and the neck and the head's base show blood.
+func _decapitate(ragdoll: PhysicsRagdoll, side: float) -> void:
+	if not ragdoll.sever(&"Head"):
+		return
+	if side == 0.0:
+		side = -float(rig.facing)
+	var def: NpcDefinition = definition
+	ragdoll.make_loose(&"Head", def.head_gravity_scale, def.head_bounce, def.head_ground_slide_damp,
+			def.head_ground_spin_damp, def.head_stop_speed)
+	ragdoll.launch(&"Head", Vector2(side * randf_range(def.head_push.x, def.head_push.y),
+			-randf_range(def.head_lift.x, def.head_lift.y)), randf_range(-def.head_spin, def.head_spin))
+	rig.show_decapitation()
+	decapitated.emit(self)
+
+
+## The top of the torso (where the head was), in world space, and the way the neck points.
+func get_neck() -> Transform2D:
+	var torso: Bone2D = rig.find_child("Torso") as Bone2D
+	if torso == null:
+		return Transform2D(0.0, rig.global_position)
+	var bone: Transform2D = torso.global_transform
+	return Transform2D(bone.x.angle(), bone * Vector2(torso.get_length(), 0.0))
+
+
 ## Waits for the knockback to end on the ground, then picks a death that doesn't topple
 ## into a wall.
 func _dead(_delta: float) -> void:
-	if _ragdoll != null or is_stunned() or not is_on_floor():
+	if _ragdoll != null or _physics_ragdoll != null or is_stunned() or not is_on_floor():
 		return
 	var space: PhysicsDirectSpaceState2D = get_world_2d().direct_space_state
 	var chest: Vector2 = global_position + Vector2(0.0, -90.0 * rig.size)
@@ -257,6 +336,35 @@ func _dead(_delta: float) -> void:
 		Ragdoll.wall_near(space, chest, -facing, reach, z_index),
 		Ragdoll.wall_near(space, chest, facing, reach, z_index))
 	_begin_death(deaths[_rng.randi_range(0, deaths.size() - 1)], Vector2.ZERO)
+
+
+## Killed outright by [param hit] (any kind: shot, explosion, ...): dies as a physics
+## ragdoll at once.
+func kill_with(hit: RagdollHit) -> PhysicsRagdoll:
+	health = 0.0
+	_update_blood()
+	_start(Act.DEAD)
+	collision_layer = 0
+	if _health_bar != null:
+		_health_bar.set_health(0.0, max_health, true)
+	died.emit(self)
+	return die_as_ragdoll(hit)
+
+
+## Dies as a physics ragdoll ([PhysicsRagdoll]) hit by [param hit] (may be null). Also
+## used by the ragdoll bench for other kinds of hits.
+func die_as_ragdoll(hit: RagdollHit) -> PhysicsRagdoll:
+	if _act != Act.DEAD:
+		_start(Act.DEAD)
+		collision_layer = 0
+	set_physics_process(false)
+	var ragdoll := PhysicsRagdoll.new()
+	ragdoll.name = "PhysicsRagdoll"
+	add_child(ragdoll)
+	ragdoll.settled.connect(_on_ragdoll_settled)
+	ragdoll.start(rig, ragdoll_settings, z_index, hit)
+	_physics_ragdoll = ragdoll
+	return ragdoll
 
 
 func _begin_death(death: Ragdoll.Death, throw: Vector2) -> void:
@@ -276,13 +384,26 @@ func _on_ragdoll_settled() -> void:
 	fade.tween_callback(queue_free)
 
 
-## Knocked back first; then facing the attacker (after a beat), wary.
+## The point to look at to look [param other] in the face: its rig's head (looks are
+## measured head to head), else its eye height over its feet.
+func _face_of(other: Node2D) -> Vector2:
+	var other_rig: HumanoidRig = other.get(&"rig") as HumanoidRig
+	if other_rig != null:
+		return other_rig.get_head_position()
+	return other.global_position + Vector2(0.0, -_eye_height)
+
+
+## Knocked back first, still facing the way it faced when hit (hit from behind, it flies
+## forward, bent the other way); then, once it has found its feet, it turns to face the
+## attacker, wary.
 func _hurt() -> void:
-	if is_stunned() and _act_time < 0.15:
-		return  # keeps its look for a beat: the hit turns it, not the other way round
+	if is_stunned():
+		# Keeps facing the same way while it flies and slides: the look point goes along
+		# with it, so being knocked past it doesn't turn it round.
+		_look = global_position + Vector2(float(rig.facing) * 400.0, -_eye_height)
+		return
 	if is_instance_valid(_attacker):
-		var attacker: Node2D = _attacker
-		_look = attacker.global_position + Vector2(0.0, -_eye_height)
+		_look = _face_of(_attacker)
 		_dir = 1 if _look.x > global_position.x else -1
 	if not is_stunned() and _act_time >= _act_length:
 		var watching: Vector2 = _look
@@ -456,7 +577,7 @@ func _chat() -> void:
 	if partner._act == Act.DEAD:
 		_end_chat()
 		return
-	_look = partner.global_position + Vector2(0.0, -partner._eye_height)
+	_look = _face_of(partner)
 	_dir = 1 if _look.x > global_position.x else -1
 	if _act == Act.CHAT:
 		# Talking with one hand, in bursts.

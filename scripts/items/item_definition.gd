@@ -4,12 +4,13 @@ extends Resource
 ## hold these with a count; the definition itself never changes in play.
 
 enum Type { TREASURE, AMMO, BACKPACK, BELT, HEAD, FACE, NECK, SHOULDERS, CHEST, HANDS, LEGS, FEET, RING, TRINKET }
-enum Rarity { COMMON, UNCOMMON, RARE }
+## JUNK: next to worthless (droppings and the like). Last, so saved items keep their values.
+enum Rarity { COMMON, UNCOMMON, RARE, JUNK }
 
 ## Shown names, matching [enum Type] and [enum Rarity].
 const TYPE_NAMES: PackedStringArray = ["Treasure", "Ammo", "Backpack", "Belt", "Head", "Face",
 	"Neck", "Shoulders", "Chest", "Hands", "Legs", "Feet", "Ring", "Trinket"]
-const RARITY_NAMES: PackedStringArray = ["Common Item", "Uncommon Item", "Rare Item"]
+const RARITY_NAMES: PackedStringArray = ["Common Item", "Uncommon Item", "Rare Item", "Junk"]
 ## Equipment slots each type can be worn in (none: it can't be worn).
 const TYPE_SLOTS: Dictionary = {
 	Type.BACKPACK: [&"back"], Type.BELT: [&"waist"], Type.HEAD: [&"head"], Type.FACE: [&"face"],

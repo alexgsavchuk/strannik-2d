@@ -20,6 +20,9 @@ signal hit_landed(target: Node2D, hit: MeleeHit)
 signal blade_swept(grip: Vector2, tip: Vector2, tip_motion: Vector2)
 signal item_drawn(item: HandItem)
 signal item_stowed(item: HandItem)
+## The moment the hand reaches the pack during a draw or stow (the item appears or
+## vanishes); [param drawn] is true for a draw.
+signal item_swapped(item: HandItem, drawn: bool)
 
 ## World tile size (px), for knockback given in tiles.
 const TILE_SIZE: float = 64.0
@@ -80,6 +83,7 @@ class HandState:
 
 var _hands: Dictionary = {}  # HandItem.Hand -> HandState
 var _attack: Attack = Attack.NONE
+var _last_fight: int = -100000  # ticks (ms) of the last swing or hit
 var _attack_time: float = 0.0
 var _hold_time: float = 0.0
 var _heavy: bool = false
@@ -91,7 +95,6 @@ var _torso_from: float = 0.0
 var _block: float = 0.0
 var _attack_buffer: float = 0.0
 var _trail: SwingTrail
-var _shimmer: ItemShimmer
 var _rng := RandomNumberGenerator.new()
 ## How far the current heavy swing was wound up (0..1), for its strength.
 var _charge: float = 0.0
@@ -116,18 +119,10 @@ func _ready() -> void:
 		_hands[hand] = state
 
 
-## The held weapon shimmers now and then (ItemShimmer, over the rig's painter).
-func _update_shimmer() -> void:
-	if _shimmer == null:
-		if _rig.painter == null:
-			return
-		_shimmer = ItemShimmer.new()
-		_shimmer.name = "ItemShimmer"
-		_shimmer.z_index = 1  # just above the character's parts
-		_rig.painter.add_child(_shimmer)
-	var main: HandState = _hands[HandItem.Hand.MAIN]
-	var weapon: MeleeWeapon = main.item as MeleeWeapon
-	_shimmer.target = main.sprite if weapon != null and weapon.shimmer and main.task == Task.NONE else null
+## In the middle of fighting: attacking now, or swung or hit something within
+## [param window] seconds. Clicks then swing rather than loot (see InteractionHover).
+func is_fighting(window: float = 1.5) -> bool:
+	return _attack != Attack.NONE or Time.get_ticks_msec() - _last_fight < int(window * 1000.0)
 
 
 ## True while blocking or winding up a heavy swing: the owner shouldn't let the
@@ -231,10 +226,12 @@ func _update_task(state: HandState, delta: float) -> void:
 		if state.task == Task.DRAW:
 			state.item = state.task_item
 			_show_sprite(state)
+			item_swapped.emit(state.item, true)
 		else:
 			state.item = null
 			_hide_sprite(state)
 			item_stowed.emit(state.task_item)
+			item_swapped.emit(state.task_item, false)
 	if progress >= 1.0:
 		var finished: Task = state.task
 		state.task = Task.NONE
@@ -336,7 +333,6 @@ func _update_shield_sprite(state: HandState) -> void:
 ## in rig space.
 func _on_rig_posed() -> void:
 	_sample_trail()
-	_update_shimmer()
 	var off: HandState = _hands[HandItem.Hand.OFF]
 	if off.sprite == null or not (off.item is Shield) or _block <= 0.5:
 		return
@@ -394,6 +390,7 @@ func _begin_swing(weapon: MeleeWeapon, heavy: bool) -> void:
 	_trail.begin(weapon, _rng)
 	_last_blade = PackedVector2Array()
 	_hit_targets.clear()
+	_last_fight = Time.get_ticks_msec()
 	swing_started.emit(weapon, heavy)
 
 
@@ -443,6 +440,7 @@ func _sweep_hits(grip: Vector2, tip: Vector2) -> void:
 			continue
 		_hit_targets.append(target)
 		target.call(&"take_hit", hit)
+		_last_fight = Time.get_ticks_msec()
 		hit_landed.emit(target, hit)
 
 

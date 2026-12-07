@@ -4,7 +4,8 @@ extends PanelContainer
 ## worth in gold. Built once by the [GameHud] and refilled for each item.
 
 ## Rarity line colors, by [enum ItemDefinition.Rarity].
-const RARITY_COLORS: Array[Color] = [Color(0.86, 0.85, 0.82), Color(0.35, 0.85, 0.3), Color(0.35, 0.6, 1.0)]
+const RARITY_COLORS: Array[Color] = [Color(0.86, 0.85, 0.82), Color(0.35, 0.85, 0.3), Color(0.35, 0.6, 1.0),
+	Color(0.56, 0.55, 0.53)]
 const NAME_COLOR := Color(0.96, 0.95, 0.92)
 const DIM_COLOR := Color(0.6, 0.59, 0.56)
 const TEXT_COLOR := Color(0.85, 0.84, 0.8)

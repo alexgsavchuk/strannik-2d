@@ -15,6 +15,23 @@ extends Node
 ## Strength of the flare, the bokeh and the sun's rays.
 @export_range(0.0, 2.0) var flare_strength: float = 0.1
 
+@export_group("Weather")
+## Optional: clouds hide the sun, and grey and darken the sky and the world.
+@export var weather: Weather
+## The camera's colour filter (color_filter.gdshader): overcast weather lowers its
+## weather_saturation.
+@export var color_filter: CanvasItem
+## How much of the sun shows at full cover (0 = none).
+@export_range(0.0, 1.0) var overcast_sun: float = 0.04
+## At full overcast: saturation multiplier of the whole picture, and how much the world tint
+## is darkened and greyed.
+@export_range(0.0, 1.0) var overcast_saturation: float = 0.75
+@export_range(0.0, 1.0) var overcast_darken: float = 0.1
+@export_range(0.0, 1.0) var overcast_grey: float = 0.3
+## Extra darkening in a downpour.
+@export_range(0.0, 1.0) var rain_darken: float = 0.06
+@export_group("")
+
 ## Everything drawn with sky_common.gdshaderinc.
 var _sky_users: Array[ShaderMaterial] = []
 
@@ -43,10 +60,20 @@ func _process(_delta: float) -> void:
 	var sun_color: Color = from.sun_color.lerp(to.sun_color, weight)
 	# The night half continues the path below the horizon; just before sunrise it is slightly negative.
 	var day_progress: float = progress - 2.0 if progress > 1.5 else progress
-	var visibility: float = _sun_visibility(day_progress)
+	var cover: float = weather.get_cover() if weather else 0.0
+	var rain: float = weather.get_rain() if weather else 0.0
+	# Sky overcast: from partly cloudy (0.3) up.
+	var overcast: float = smoothstep(0.3, 1.0, cover)
+	# The sun fades from a little cover and is all but gone when mostly cloudy.
+	var sun_shown: float = lerpf(1.0, overcast_sun, smoothstep(0.15, 0.8, cover))
+	var visibility: float = _sun_visibility(day_progress) * sun_shown
 	var sun_position: Vector2 = cycle.get_sun_position(day_progress)
 
 	var tint: Color = from.world_tint.lerp(to.world_tint, weight)
+	tint = _overcast_tint(tint, overcast, rain)
+	if color_filter and color_filter.material is ShaderMaterial:
+		(color_filter.material as ShaderMaterial).set_shader_parameter(&"weather_saturation",
+				lerpf(1.0, overcast_saturation, overcast))
 	world_tint.color = tint
 	_update_sun_light(sun_position, sun_color, lerpf(from.sun_energy, to.sun_energy, weight) * visibility)
 	var parameters: Dictionary[StringName, Variant] = {
@@ -60,12 +87,21 @@ func _process(_delta: float) -> void:
 		&"world_tint": tint,
 		&"star_amount": lerpf(from.star_amount, to.star_amount, weight),
 		&"flare_strength": flare_strength,
+		&"overcast": overcast,
 	}
 	# Materials ignore the parameters their shader doesn't have.
 	for material: ShaderMaterial in _sky_users:
 		for parameter: StringName in parameters:
 			material.set_shader_parameter(parameter, parameters[parameter])
 	flare.visible = visibility > 0.0 and flare_strength > 0.0
+
+
+## The world tint under clouds: greyer and darker.
+func _overcast_tint(tint: Color, overcast: float, rain: float) -> Color:
+	var grey: float = tint.get_luminance()
+	var greyed: Color = tint.lerp(Color(grey, grey, grey * 1.04), overcast_grey * overcast)
+	var darken: float = (1.0 - overcast_darken * overcast) * (1.0 - rain_darken * rain)
+	return Color(greyed.r * darken, greyed.g * darken, greyed.b * darken, tint.a)
 
 
 func _sun_visibility(day_progress: float) -> float:

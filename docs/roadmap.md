@@ -25,6 +25,7 @@ The limb-based character with gear layering is the riskiest new piece. Prove it 
 - [x] Facing flips left/right toward the cursor
 - [x] Equip and unequip one overlay gear piece (e.g. a helmet or chest plate) from data
 - [ ] Ragdoll the rig on death, and sever one limb
+  - _Progress note (2026-12-04): ragdoll done: bandits die as a physics ragdoll (own XPBD solver, all tunables in `RagdollSettings`), checked by a 150-scenario bench (147 pass). Severing exists in the ragdoll (`PhysicsRagdoll.sever`) but nothing calls it yet (no limb cut, no blood)._
 
 ## Milestone 1: Vertical slice
 
@@ -38,6 +39,7 @@ Prove it's fun:
 - [ ] Pooled projectile system
 - [ ] Two or three enemy types with a simple state machine (start with Stalkers: gunners and sword-wielders)
 - [ ] Health, damage, death and respawn (with gore: blood that sticks to surfaces, gibs, dismemberment + gore toggle)
+  - _Progress note (2026-12-05): melee hits bleed: blood drops, a brief splat, stains on the ground and walls that dry and fade, a red haze over heavy fighting, enemies bloodier as they lose health, the player bloodier the more he fights (fading out of combat). No gibs, dismemberment effects or gore toggle yet (`tech/gore.md`)._
 - [ ] Hit feedback: flash, damage numbers, screen shake + zoom punch
 - [ ] Loot drops from a data-driven loot table (2–3 rarities), including one visible gear piece
 - [ ] One small handcrafted level with parallax layers, atmospheric lighting and a day/night cycle

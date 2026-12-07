@@ -57,6 +57,13 @@ extends Camera2D
 ## Pop strength for a quick swing (a heavy swing is 1).
 @export_range(0.0, 1.0) var pop_quick_share: float = 0.4
 
+@export_group("Showcase")
+## A showcased moment (a kill cam, see [method set_showcase]): at full showcase the view
+## is this much closer (0.22 = 22% more zoom) and pulled this share of the way from the
+## target toward the showcased point.
+@export var showcase_zoom: float = 0.22
+@export_range(0.0, 1.0) var showcase_pull: float = 0.4
+
 var _user_zoom: float = 1.0
 var _move_zoom: float = 1.38
 var _zoom_velocity: float = 0.0
@@ -64,6 +71,8 @@ var _speed: float = 0.0
 var _windup_bias: float = 0.0
 var _pop_strength: float = 0.0
 var _pop_elapsed: float = INF
+var _showcase: float = 0.0
+var _showcase_point: Vector2 = Vector2.ZERO
 
 
 func _process(delta: float) -> void:
@@ -85,6 +94,8 @@ func _follow(delta: float) -> void:
 	var from_center: Vector2 = get_viewport().get_mouse_position() - viewport_size * 0.5
 	var ahead: Vector2 = (from_center * look_ahead / zoom.x).clamp(-max_look_ahead, max_look_ahead)
 	var goal: Vector2 = _target_position() + target_offset + ahead
+	if _showcase > 0.0:
+		goal = goal.lerp(_showcase_point, showcase_pull * _showcase)
 	global_position = global_position.lerp(goal, 1.0 - exp(-follow_sharpness * delta))
 
 
@@ -96,6 +107,14 @@ func _target_position() -> Vector2:
 func zoom_pop(strength: float = 1.0) -> void:
 	_pop_strength = strength
 	_pop_elapsed = 0.0
+
+
+## Showcases [param point] (world) by [param level] 0..1: zooms in by up to
+## [member showcase_zoom] and pulls the view toward it. The caller eases the level in and
+## out; 0 is the normal view.
+func set_showcase(level: float, point: Vector2) -> void:
+	_showcase = clampf(level, 0.0, 1.0)
+	_showcase_point = point
 
 
 ## Jumps straight to the target, without easing (e.g. after a respawn).
@@ -119,7 +138,8 @@ func _update_zoom(delta: float) -> void:
 	var goal: float = _movement_zoom_goal(delta)
 	var smooth_time: float = zoom_in_time if goal > _move_zoom else zoom_out_time
 	_spring_zoom(goal, smooth_time, delta)
-	var level: float = clampf(_user_zoom * _move_zoom * (1.0 + _combat_zoom(delta)), min_zoom, max_zoom)
+	var level: float = clampf(_user_zoom * _move_zoom * (1.0 + _combat_zoom(delta)) * (1.0 + showcase_zoom * _showcase),
+		min_zoom, max_zoom)
 	zoom = Vector2(level, level)
 
 

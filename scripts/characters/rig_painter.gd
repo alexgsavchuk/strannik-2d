@@ -9,16 +9,30 @@ extends Node2D
 ## their limbs together, so limbs of one showed between limbs of the other. Drawn by a
 ## painter, a character takes a single place in the draw order, like any one sprite.
 ## (A DepthFade ghost is a second painter of the same rig.)
+##
+## Overlays (sprites with the [constant OVERLAY_META] meta, e.g. a severed neck's blood)
+## must not show past the body's outline. The painter skips them and clips its children to
+## what it draws (clip_children); a child overlay painter (made when the first overlay
+## appears, using the painter's material) draws the overlays and, over them, every part
+## with a higher z than the lowest overlay (an arm in front of the neck still covers it).
 
 ## z_index (relative to the rig) a rig's own painter draws at: in the middle of the old
 ## limb range (10..165), so things placed relative to it (dust 5 behind / 175 in front,
 ## coins 5) stay behind or in front as before.
 const RIG_Z: int = 100
+## Meta on a Sprite2D under the Skeleton that marks it as an overlay (see above).
+const OVERLAY_META: StringName = &"rig_overlay"
+
+## Set on the child that draws the overlays.
+var overlay_mode: bool = false
 
 var _rig: Node2D
 var _skeleton: Node
 var _parts: Array = []  # CanvasItems (untyped: some may be freed between collects)
 var _dirty: bool = true
+var _min_overlay_z: int = 0
+var _has_overlays: bool = false
+var _overlay_painter: RigPainter
 
 
 ## Paints [param rig] from now on.
@@ -61,7 +75,14 @@ func _draw() -> void:
 		var part: CanvasItem = entry
 		if part.is_queued_for_deletion() or not _shown(part):
 			continue
-		order.append([_z_in_rig(part), i, part])
+		var z: int = _z_in_rig(part)
+		var overlay: bool = part.has_meta(OVERLAY_META)
+		if overlay_mode:
+			if not overlay and z <= _min_overlay_z:
+				continue
+		elif overlay:
+			continue
+		order.append([z, i, part])
 	order.sort_custom(func(a: Array, b: Array) -> bool:
 		return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
 	var to_local: Transform2D = global_transform.affine_inverse()
@@ -85,6 +106,22 @@ func _collect() -> void:
 	for node: Node in _rig.find_children("*", "CanvasItem", true, false):
 		if node.has_method(&"paint") and node != self:
 			_parts.append(node)
+	_has_overlays = false
+	_min_overlay_z = 0
+	for entry: Variant in _parts:
+		if is_instance_valid(entry) and (entry as Node).has_meta(OVERLAY_META):
+			var z: int = _z_in_rig(entry as CanvasItem)
+			_min_overlay_z = z if not _has_overlays else mini(_min_overlay_z, z)
+			_has_overlays = true
+	if _has_overlays and not overlay_mode and _overlay_painter == null:
+		_overlay_painter = RigPainter.new()
+		_overlay_painter.name = "Overlays"
+		_overlay_painter.overlay_mode = true
+		# The same shader and uniforms (blood, flash, fade) as the body.
+		_overlay_painter.use_parent_material = true
+		clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+		add_child.call_deferred(_overlay_painter)
+		_overlay_painter.setup(_rig)
 
 
 ## Visible, counting its parents up to the rig (but not the hidden Skeleton).

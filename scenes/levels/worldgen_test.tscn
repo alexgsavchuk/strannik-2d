@@ -1,4 +1,4 @@
-[gd_scene load_steps=59 format=3 uid="uid://bk2fibxthpsyn"]
+[gd_scene load_steps=121 format=3 uid="uid://bk2fibxthpsyn"]
 
 [ext_resource type="Script" uid="uid://dyadl6v5phfn3" path="res://scripts/world/worldgen_test.gd" id="1"]
 [ext_resource type="PackedScene" path="res://scenes/world/generated_world.tscn" id="2"]
@@ -36,15 +36,65 @@
 [ext_resource type="AudioStream" uid="uid://da2cknmomrrbn" path="res://assets/audio/footsteps/footstep_grass_3.wav" id="34"]
 [ext_resource type="AudioStream" uid="uid://coso8afdwt6vk" path="res://assets/audio/footsteps/footstep_grass_4.wav" id="35"]
 [ext_resource type="AudioStream" uid="uid://fx2u756pib52" path="res://assets/audio/footsteps/footstep_grass_5.wav" id="36"]
+[ext_resource type="Script" path="res://scripts/world/weather_stage.gd" id="87_kf0hh"]
+[ext_resource type="Script" uid="uid://bixaj4yphkv85" path="res://scripts/audio/combat_audio.gd" id="a1"]
+[ext_resource type="Script" uid="uid://btvuxbap0tprw" path="res://scripts/audio/music_director.gd" id="a2"]
+[ext_resource type="AudioStream" uid="uid://c71bpka6107ny" path="res://assets/audio/combat/sword_swing.wav" id="a3"]
+[ext_resource type="AudioStream" uid="uid://c11lbovhyff64" path="res://assets/audio/combat/splat_1.mp3" id="a4"]
+[ext_resource type="AudioStream" uid="uid://wdwacjln2fjd" path="res://assets/audio/combat/splat_2.mp3" id="a5"]
+[ext_resource type="AudioStream" uid="uid://cknmr5oa6rnsq" path="res://assets/audio/music/overclear_woodland.mp3" id="a6"]
+[ext_resource type="AudioStream" uid="uid://dgf8be2p5fxku" path="res://assets/audio/music/night_over_the_steppe.mp3" id="a7"]
+[ext_resource type="AudioStream" uid="uid://qwnlvbfhixmo" path="res://assets/audio/music/blood_of_the_earth.mp3" id="a8"]
+[ext_resource type="AudioStream" uid="uid://dndhyu86o4ett" path="res://assets/audio/ambience/owl_hoot.wav" id="a9"]
+[ext_resource type="AudioStream" uid="uid://c5jt46ebvitib" path="res://assets/audio/characters/poop_2.wav" id="apoop"]
+[ext_resource type="AudioStream" uid="uid://it4akrd7iyua" path="res://assets/audio/ambience/rain_loop.wav" id="arain"]
+[ext_resource type="AudioStream" uid="uid://dcdyocs68qtgk" path="res://assets/audio/ambience/thunder_crack.wav" id="athunder"]
+[ext_resource type="Script" uid="uid://be523ho7w587b" path="res://scripts/gore/blood_effects.gd" id="b1"]
+[ext_resource type="Script" uid="uid://bklsk2b740eqi" path="res://scripts/gore/battle_haze.gd" id="b2"]
+[ext_resource type="Script" uid="uid://h3ri8k1di4w2" path="res://scripts/gore/blood_stains.gd" id="b3"]
+[ext_resource type="Texture2D" uid="uid://bfuwln5wbo3o1" path="res://assets/effects/blood/drop_1.png" id="bd1"]
+[ext_resource type="Texture2D" uid="uid://pt7rc34welmx" path="res://assets/effects/blood/drop_2.png" id="bd2"]
+[ext_resource type="Texture2D" uid="uid://dl14gmdgv5nqv" path="res://assets/effects/blood/drop_3.png" id="bd3"]
+[ext_resource type="Texture2D" uid="uid://b1v32es1mlg1v" path="res://assets/effects/blood/drop_4.png" id="bd4"]
+[ext_resource type="Texture2D" uid="uid://b7xyl8iswxfvs" path="res://assets/effects/haze_red.png" id="bh"]
+[ext_resource type="Texture2D" uid="uid://bfibt30cme76v" path="res://assets/effects/blood/soak_1.png" id="bk1"]
+[ext_resource type="Texture2D" uid="uid://csapmdhm0m4cp" path="res://assets/effects/blood/soak_2.png" id="bk2"]
+[ext_resource type="Texture2D" uid="uid://c80ym6fg537uu" path="res://assets/effects/blood/soak_3.png" id="bk3"]
+[ext_resource type="Texture2D" uid="uid://iq1tjjvb6bcw" path="res://assets/effects/blood/soak_4.png" id="bk4"]
+[ext_resource type="Texture2D" uid="uid://qoma1swqva6c" path="res://assets/effects/blood/soak_5.png" id="bk5"]
+[ext_resource type="Texture2D" uid="uid://cx2tis68ksivo" path="res://assets/effects/blood/splat_1.png" id="bs1"]
+[ext_resource type="Texture2D" uid="uid://dlbnhbjwvq80g" path="res://assets/effects/blood/splat_2.png" id="bs2"]
+[ext_resource type="Texture2D" uid="uid://c3w2b78to0o5w" path="res://assets/effects/blood/splat_3.png" id="bs3"]
+[ext_resource type="Texture2D" uid="uid://5473dbi18i2t" path="res://assets/effects/blood/splat_4.png" id="bs4"]
+[ext_resource type="Texture2D" uid="uid://bheidouellbkp" path="res://assets/effects/blood/splat_5.png" id="bs5"]
+[ext_resource type="Texture2D" uid="uid://64i6rfvosr8k" path="res://assets/sky/clouds/cloud_01.png" id="cloud1"]
+[ext_resource type="Texture2D" uid="uid://chhy1fgsja6wq" path="res://assets/sky/clouds/cloud_02.png" id="cloud2"]
+[ext_resource type="Texture2D" uid="uid://crocbsecf7tno" path="res://assets/sky/clouds/cloud_03.png" id="cloud3"]
+[ext_resource type="Texture2D" uid="uid://bsectapljn1k" path="res://assets/sky/clouds/cloud_04.png" id="cloud4"]
+[ext_resource type="Texture2D" uid="uid://cn7cd36o4557r" path="res://assets/sky/clouds/cloud_05.png" id="cloud5"]
+[ext_resource type="Texture2D" uid="uid://ddi12mio1a72o" path="res://assets/sky/clouds/cloud_06.png" id="cloud6"]
+[ext_resource type="Texture2D" uid="uid://hy14l1b53rr5" path="res://assets/sky/clouds/cloud_07.png" id="cloud7"]
+[ext_resource type="Texture2D" uid="uid://b71phqm6ujyby" path="res://assets/sky/clouds/cloud_08.png" id="cloud8"]
+[ext_resource type="Texture2D" uid="uid://qnkmhalj36gt" path="res://assets/sky/clouds/cloud_09.png" id="cloud9"]
+[ext_resource type="Texture2D" uid="uid://b2pl4vs03l31m" path="res://assets/sky/clouds/cloud_10.png" id="cloud10"]
 [ext_resource type="Script" uid="uid://d0hifdvpjv8d3" path="res://scripts/effects/damage_numbers.gd" id="d1"]
+[ext_resource type="AudioStream" uid="uid://dioixwrua4hg5" path="res://assets/audio/voice/grunt_1.wav" id="g1"]
+[ext_resource type="AudioStream" uid="uid://bmhb14mvded8j" path="res://assets/audio/voice/grunt_2.wav" id="g2"]
+[ext_resource type="AudioStream" uid="uid://cabc50ydvc24r" path="res://assets/audio/voice/grunt_3.wav" id="g3"]
+[ext_resource type="AudioStream" uid="uid://d33gfl1uqp3o6" path="res://assets/audio/voice/grunt_4.wav" id="g4"]
+[ext_resource type="AudioStream" uid="uid://kpgx64cl4aop" path="res://assets/audio/voice/grunt_5.wav" id="g5"]
+[ext_resource type="AudioStream" uid="uid://dqvlfyl7xq1po" path="res://assets/audio/voice/grunt_6.wav" id="g6"]
+[ext_resource type="AudioStream" uid="uid://dcdv7s66mc6xn" path="res://assets/audio/voice/grunt_7.wav" id="g7"]
+[ext_resource type="AudioStream" uid="uid://bmpfb3gef3o0h" path="res://assets/audio/voice/grunt_8.wav" id="g8"]
+[ext_resource type="AudioStream" uid="uid://dja1niuamevvo" path="res://assets/audio/voice/grunt_9.wav" id="g9"]
 [ext_resource type="Script" uid="uid://cnceia4tuh2gy" path="res://scripts/effects/impact_effects.gd" id="i1"]
 [ext_resource type="Texture2D" uid="uid://dug4odnxlfmp7" path="res://assets/effects/bullet_impact.png" id="i2"]
 [ext_resource type="Texture2D" uid="uid://c7rcrf6poqabm" path="res://assets/effects/impact_streak.png" id="i3"]
 [ext_resource type="Texture2D" uid="uid://bikjet7yes8g2" path="res://assets/effects/particle_spark_small.png" id="i4"]
+[ext_resource type="Script" uid="uid://dyvpnovmr3y3q" path="res://scripts/combat/kill_cam.gd" id="kc1"]
 [ext_resource type="Script" uid="uid://v7c0wi14ut08" path="res://scripts/characters/npc_spawner.gd" id="n1"]
 [ext_resource type="PackedScene" path="res://scenes/characters/npc.tscn" id="n2"]
-[ext_resource type="Resource" path="res://resources/characters/bandit.tres" id="n3"]
-[ext_resource type="Script" uid="uid://ckbisdmhvawo4" path="res://scripts/characters/npc_definition.gd" id="n4"]
+[ext_resource type="Resource" path="res://resources/characters/enemies.tres" id="n3"]
 [ext_resource type="Script" uid="uid://bi5wfykjl81qh" path="res://scripts/effects/droppings.gd" id="n5"]
 [ext_resource type="Texture2D" uid="uid://d17eecvnmgfc4" path="res://assets/effects/poop.png" id="n6"]
 [ext_resource type="Texture2D" uid="uid://cmprp3mk5uwb6" path="res://assets/effects/smoke_puff_0.png" id="p0"]
@@ -54,6 +104,18 @@
 [ext_resource type="Texture2D" uid="uid://87udcsd1wkug" path="res://assets/effects/smoke_puff_4.png" id="p4"]
 [ext_resource type="Script" path="res://scripts/effects/pickup_fly.gd" id="pf1"]
 [ext_resource type="Resource" path="res://resources/items/poop.tres" id="pp1"]
+[ext_resource type="Script" uid="uid://ilhcqvq0ar7r" path="res://scripts/world/sky_clouds.gd" id="sclouds"]
+[ext_resource type="AudioStream" uid="uid://u4fwkwin4otc" path="res://assets/audio/ambience/crickets.wav" id="scr"]
+[ext_resource type="AudioStream" uid="uid://dvhcs7uotqp2q" path="res://assets/audio/footsteps/ground_impact.wav" id="sgi"]
+[ext_resource type="AudioStream" uid="uid://3aibsbfx0vlg" path="res://assets/audio/player/jump.wav" id="sj"]
+[ext_resource type="Script" uid="uid://c63jpqbbhgabe" path="res://scripts/world/rain.gd" id="srain"]
+[ext_resource type="Script" uid="uid://b2dngfasigoma" path="res://scripts/world/weather.gd" id="sweather"]
+[ext_resource type="Script" path="res://scripts/audio/weather_audio.gd" id="swxaudio"]
+[ext_resource type="Resource" path="res://resources/world/weather/clear.tres" id="wx_clear"]
+[ext_resource type="Resource" path="res://resources/world/weather/heavy_rain.tres" id="wx_heavy_rain"]
+[ext_resource type="Resource" path="res://resources/world/weather/light_rain.tres" id="wx_light_rain"]
+[ext_resource type="Resource" path="res://resources/world/weather/mostly_cloudy.tres" id="wx_mostly_cloudy"]
+[ext_resource type="Resource" path="res://resources/world/weather/partly_cloudy.tres" id="wx_partly_cloudy"]
 
 [sub_resource type="ShaderMaterial" id="sky"]
 shader = ExtResource("8")
@@ -63,6 +125,7 @@ shader_parameter/sun_position = Vector2(0.5, 0.2)
 shader_parameter/sun_color = Color(1, 1, 1, 1)
 shader_parameter/sun_visibility = 0.0
 shader_parameter/sun_radius = 46.0
+shader_parameter/overcast = 0.0
 shader_parameter/star_amount = 0.0
 shader_parameter/flare_strength = 0.1
 shader_parameter/star_cell = 26.0
@@ -76,6 +139,7 @@ shader_parameter/sun_position = Vector2(0.5, 0.2)
 shader_parameter/sun_color = Color(1, 1, 1, 1)
 shader_parameter/sun_visibility = 0.0
 shader_parameter/sun_radius = 46.0
+shader_parameter/overcast = 0.0
 shader_parameter/flare_strength = 0.1
 
 [sub_resource type="Gradient" id="sun_gradient"]
@@ -105,6 +169,15 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 2
 
+[node name="Clouds" type="Node2D" parent="Background" node_paths=PackedStringArray("camera", "wind", "world_tint", "weather")]
+script = ExtResource("sclouds")
+textures = Array[Texture2D]([ExtResource("cloud1"), ExtResource("cloud2"), ExtResource("cloud3"), ExtResource("cloud4"), ExtResource("cloud5"), ExtResource("cloud6"), ExtResource("cloud7"), ExtResource("cloud8"), ExtResource("cloud9"), ExtResource("cloud10")])
+camera = NodePath("../../Camera")
+wind = NodePath("../../Wind")
+world_tint = NodePath("../../WorldTint")
+weather = NodePath("../../Weather")
+max_clouds = 16
+
 [node name="GeneratedWorld" parent="." instance=ExtResource("2")]
 
 [node name="Impacts" type="Node2D" parent="."]
@@ -117,6 +190,7 @@ dot_texture = ExtResource("i4")
 script = ExtResource("n5")
 texture = ExtResource("n6")
 pickup_item = ExtResource("pp1")
+drop_sound = ExtResource("apoop")
 steam = NodePath("../Dust")
 
 [node name="DamageNumbers" type="Node2D" parent="."]
@@ -132,7 +206,7 @@ script = ExtResource("pf1")
 [node name="Npcs" type="Node2D" parent="." node_paths=PackedStringArray("dust", "footsteps", "droppings")]
 script = ExtResource("n1")
 npc_scene = ExtResource("n2")
-definitions = Array[ExtResource("n4")]([ExtResource("n3")])
+enemies = ExtResource("n3")
 dust = NodePath("../Dust")
 footsteps = NodePath("../Footsteps")
 droppings = NodePath("../Droppings")
@@ -146,10 +220,54 @@ collector = NodePath("../Player")
 [node name="Footsteps" type="Node2D" parent="."]
 script = ExtResource("31")
 sounds = Array[AudioStream]([ExtResource("32"), ExtResource("33"), ExtResource("34"), ExtResource("35"), ExtResource("36")])
+impact_sound = ExtResource("sgi")
+jump_sound = ExtResource("sj")
 
 [node name="Dust" type="Node2D" parent="."]
 script = ExtResource("21")
 textures = Array[Texture2D]([ExtResource("p0"), ExtResource("p1"), ExtResource("p2"), ExtResource("p3"), ExtResource("p4")])
+
+[node name="Blood" type="Node2D" parent="."]
+script = ExtResource("b1")
+drop_textures = Array[Texture2D]([ExtResource("bd1"), ExtResource("bd2"), ExtResource("bd3"), ExtResource("bd4")])
+splat_textures = Array[Texture2D]([ExtResource("bs1"), ExtResource("bs2"), ExtResource("bs3"), ExtResource("bs4"), ExtResource("bs5")])
+soak_textures = Array[Texture2D]([ExtResource("bk1"), ExtResource("bk2"), ExtResource("bk3"), ExtResource("bk4"), ExtResource("bk5")])
+
+[node name="Rain" type="Node2D" parent="." node_paths=PackedStringArray("weather", "wind", "camera", "world_tint", "screen_layer")]
+z_index = 250
+script = ExtResource("srain")
+weather = NodePath("../Weather")
+wind = NodePath("../Wind")
+camera = NodePath("../Camera")
+world_tint = NodePath("../WorldTint")
+screen_layer = NodePath("../WeatherFront")
+
+[node name="BattleHaze" type="Node2D" parent="."]
+script = ExtResource("b2")
+texture = ExtResource("bh")
+
+[node name="KillCam" type="Node" parent="." node_paths=PackedStringArray("camera", "haze")]
+script = ExtResource("kc1")
+camera = NodePath("../Camera")
+haze = NodePath("../BattleHaze")
+
+[node name="PlayerBlood" type="Node" parent="."]
+script = ExtResource("b3")
+
+[node name="CombatAudio" type="Node2D" parent="."]
+script = ExtResource("a1")
+swing_sound = ExtResource("a3")
+hit_sounds = Array[AudioStream]([ExtResource("a4"), ExtResource("a5")])
+grunt_sounds = Array[AudioStream]([ExtResource("g1"), ExtResource("g2"), ExtResource("g3"), ExtResource("g4"), ExtResource("g5"), ExtResource("g6"), ExtResource("g7"), ExtResource("g8"), ExtResource("g9")])
+
+[node name="Music" type="Node" parent="." node_paths=PackedStringArray("day_night")]
+script = ExtResource("a2")
+day_night = NodePath("../DayNight")
+day_music = ExtResource("a6")
+night_music = ExtResource("a7")
+combat_music = ExtResource("a8")
+owl_sound = ExtResource("a9")
+crickets_sound = ExtResource("scr")
 
 [node name="LensFlare" type="CanvasLayer" parent="."]
 
@@ -160,6 +278,39 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 2
 
+[node name="WeatherFront" type="CanvasLayer" parent="."]
+
+[node name="ForegroundClouds" type="Node2D" parent="WeatherFront" node_paths=PackedStringArray("camera", "wind", "world_tint", "weather")]
+script = ExtResource("sclouds")
+textures = Array[Texture2D]([ExtResource("cloud1"), ExtResource("cloud2"), ExtResource("cloud3"), ExtResource("cloud4"), ExtResource("cloud5"), ExtResource("cloud6"), ExtResource("cloud7"), ExtResource("cloud8"), ExtResource("cloud9"), ExtResource("cloud10")])
+camera = NodePath("../../Camera")
+wind = NodePath("../../Wind")
+world_tint = NodePath("../../WorldTint")
+weather = NodePath("../../Weather")
+max_clouds = 7
+count_by_cover = Vector2(0.4, 7)
+interval = Vector2(4, 12)
+start_clouds = Vector2i(1, 3)
+scale_range = Vector2(1.3, 2.4)
+opacity_range = Vector2(0.05, 0.11)
+opacity_jitter = 0.02
+opacity_by_cover = Vector2(0.75, 1.25)
+blur = 9.0
+height_range = Vector2(0.05, 0.75)
+fade_time = 8.0
+speed_range = Vector2(90, 220)
+parallax_range = Vector2(0.25, 0.4)
+
+[node name="Weather" type="Node" parent="."]
+script = ExtResource("sweather")
+stages = Array[ExtResource("87_kf0hh")]([ExtResource("wx_clear"), ExtResource("wx_partly_cloudy"), ExtResource("wx_mostly_cloudy"), ExtResource("wx_light_rain"), ExtResource("wx_heavy_rain")])
+
+[node name="WeatherAudio" type="Node" parent="." node_paths=PackedStringArray("weather")]
+script = ExtResource("swxaudio")
+weather = NodePath("../Weather")
+rain_sound = ExtResource("arain")
+thunder_sound = ExtResource("athunder")
+
 [node name="DayNight" type="Node" parent="."]
 script = ExtResource("9")
 settings = ExtResource("10")
@@ -169,7 +320,7 @@ settings = ExtResource("10")
 [node name="SunLight" type="PointLight2D" parent="."]
 texture = SubResource("sun_texture")
 
-[node name="Atmosphere" type="Node" parent="." node_paths=PackedStringArray("day_night", "sky", "world_tint", "sun_light", "flare")]
+[node name="Atmosphere" type="Node" parent="." node_paths=PackedStringArray("day_night", "sky", "world_tint", "sun_light", "flare", "weather", "color_filter")]
 script = ExtResource("11")
 day_night = NodePath("../DayNight")
 cycle = ExtResource("12")
@@ -177,6 +328,8 @@ sky = NodePath("../Background/Sky")
 world_tint = NodePath("../WorldTint")
 sun_light = NodePath("../SunLight")
 flare = NodePath("../LensFlare/Flare")
+weather = NodePath("../Weather")
+color_filter = NodePath("../Camera/CameraColorFilter/Filter")
 
 [node name="Wind" type="Node" parent="."]
 script = ExtResource("4")
@@ -210,10 +363,11 @@ offset_left = 24.0
 offset_top = 110.0
 wind = NodePath("../../Wind")
 
-[node name="TimePanel" parent="Hud" node_paths=PackedStringArray("day_night") instance=ExtResource("13")]
+[node name="TimePanel" parent="Hud" node_paths=PackedStringArray("day_night", "weather") instance=ExtResource("13")]
 offset_left = 24.0
 offset_top = 236.0
 day_night = NodePath("../../DayNight")
+weather = NodePath("../../Weather")
 
 [node name="FilterPanel" parent="Hud" node_paths=PackedStringArray("color_filter", "film_grain") instance=ExtResource("22")]
 offset_left = 24.0

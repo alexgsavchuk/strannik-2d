@@ -1,8 +1,46 @@
-[gd_resource type="Resource" script_class="NpcDefinition" load_steps=4 format=3]
+[gd_resource type="Resource" script_class="NpcDefinition" load_steps=18 format=3 uid="uid://deeyrrxautbcu"]
 
-[ext_resource type="Script" path="res://scripts/characters/npc_definition.gd" id="1"]
-[ext_resource type="Texture2D" path="res://assets/characters/heads/head_bandit_bald.png" id="2"]
-[ext_resource type="Texture2D" path="res://assets/characters/heads/head_bandit_mohawk.png" id="3"]
+[ext_resource type="Script" uid="uid://ckbisdmhvawo4" path="res://scripts/characters/npc_definition.gd" id="1"]
+[ext_resource type="Script" uid="uid://do6cy502d7ut1" path="res://scripts/gear/gear_definition.gd" id="1_khx14"]
+[ext_resource type="Texture2D" uid="uid://d0dbwpyu3c5yp" path="res://assets/characters/heads/head_bandit_bald.png" id="2"]
+[ext_resource type="Texture2D" uid="uid://lm2xtredojxj" path="res://assets/characters/heads/head_bandit_mohawk.png" id="3"]
+[ext_resource type="Script" uid="uid://ugx6mt7emp8i" path="res://scripts/characters/npc_outfit.gd" id="4"]
+[ext_resource type="Resource" uid="uid://0bg1m5ou2kee" path="res://resources/gear/belt_sash_black.tres" id="belt_black"]
+[ext_resource type="Resource" uid="uid://cchldhvr2i6wa" path="res://resources/gear/belt_sash_blue.tres" id="belt_blue"]
+[ext_resource type="Resource" uid="uid://dmqkw2hl5c0fk" path="res://resources/gear/belt_sash_gray.tres" id="belt_gray"]
+[ext_resource type="Resource" uid="uid://c6h6atsubvxub" path="res://resources/gear/belt_sash_green.tres" id="belt_green"]
+[ext_resource type="Resource" uid="uid://cahkaynllx0on" path="res://resources/gear/belt_sash_red.tres" id="belt_red"]
+[ext_resource type="Resource" uid="uid://0ryjq4fppxg0" path="res://resources/gear/belt_sash_white.tres" id="belt_white"]
+
+[sub_resource type="Resource" id="outfit_1"]
+script = ExtResource("4")
+shirt = Color(0.4, 0.39, 0.37, 1)
+trousers = Color(0.24, 0.19, 0.14, 1)
+
+[sub_resource type="Resource" id="outfit_2"]
+script = ExtResource("4")
+shirt = Color(0.42, 0.32, 0.22, 1)
+trousers = Color(0.2, 0.2, 0.2, 1)
+
+[sub_resource type="Resource" id="outfit_3"]
+script = ExtResource("4")
+shirt = Color(0.36, 0.27, 0.19, 1)
+trousers = Color(0.3, 0.29, 0.28, 1)
+
+[sub_resource type="Resource" id="outfit_4"]
+script = ExtResource("4")
+shirt = Color(0.4, 0.36, 0.31, 1)
+trousers = Color(0.27, 0.21, 0.15, 1)
+
+[sub_resource type="Resource" id="outfit_5"]
+script = ExtResource("4")
+shirt = Color(0.32, 0.32, 0.31, 1)
+trousers = Color(0.3, 0.23, 0.16, 1)
+
+[sub_resource type="Resource" id="outfit_6"]
+script = ExtResource("4")
+shirt = Color(0.45, 0.36, 0.26, 1)
+trousers = Color(0.22, 0.21, 0.2, 1)
 
 [resource]
 script = ExtResource("1")
@@ -10,4 +48,29 @@ display_name = "Bandit"
 name_variants = Array[String](["Sad Bandit", "Glad Bandit", "Mad Bandit", "Bandit"])
 heads = Array[Texture2D]([ExtResource("2"), ExtResource("3")])
 head_offset = Vector2(0, -4.5)
-size_range = Vector2(0.84, 1.0)
+gear = Array[ExtResource("1_khx14")]([])
+belts = Array[ExtResource("1_khx14")]([ExtResource("belt_green"), ExtResource("belt_red"), ExtResource("belt_blue"), ExtResource("belt_white"), ExtResource("belt_black"), ExtResource("belt_gray")])
+belt_chance = 0.4
+outfits = Array[ExtResource("4")]([SubResource("outfit_1"), SubResource("outfit_2"), SubResource("outfit_3"), SubResource("outfit_4"), SubResource("outfit_5"), SubResource("outfit_6")])
+outfit_shade = Vector2(0.88, 1.12)
+size_range = Vector2(0.84, 1)
+health_range = Vector2(54, 66)
+health_size_share = 0.7
+xp = 25
+blood_tint = 0.4
+blood_amount = 1.0
+blood_curve = 0.7
+coin_drop_chance = 0.5
+decapitation_chance = 0.25
+head_lift = Vector2(520, 820)
+head_push = Vector2(120, 380)
+head_spin = 14.0
+head_gravity_scale = 1.5
+head_bounce = 0.45
+head_ground_slide_damp = 6.0
+head_ground_spin_damp = 14.0
+head_stop_speed = 70.0
+coin_drop_count = Vector2i(1, 3)
+min_group_size = 1
+max_group_size = 3
+wander_radius = 320.0

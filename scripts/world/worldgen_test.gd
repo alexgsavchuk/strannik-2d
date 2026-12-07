@@ -17,9 +17,18 @@ extends Node2D
 @export var coin: PickupDefinition
 @export var columns_per_coin_cluster: int = 7
 @export var max_coin_cluster: int = 3
+## Coins a dead NPC drops stay out of walls: walls within coin_wall_reach (px) either side
+## of the body bound where they fly (coin_room px short of the wall), and with a wall
+## closer than coin_wall_clear (px) on one side only, they all fly the other way.
+@export var coin_wall_reach: float = 240.0
+@export var coin_room: float = 16.0
+@export var coin_wall_clear: float = 150.0
 ## What lootable things hold (rolled once per thing, the first time it's looted): their
 ## "loot_table" metadata (crates), else this (bushes).
 @export var bush_loot: LootTable
+## A cut-off head's neck spurts blood this many times, this far apart (s).
+@export var decapitation_spurts: int = 6
+@export var decapitation_spurt_gap: float = 0.12
 
 @onready var _world: GeneratedWorld = $GeneratedWorld
 @onready var _player: PlayerController = $Player
@@ -37,6 +46,12 @@ extends Node2D
 @onready var _impacts: ImpactEffects = $Impacts
 @onready var _damage_numbers: DamageNumbers = $DamageNumbers
 @onready var _pickup_fly: PickupFly = $PickupFly
+@onready var _combat_audio: CombatAudio = $CombatAudio
+@onready var _music: MusicDirector = $Music
+@onready var _blood: BloodEffects = $Blood
+@onready var _haze: BattleHaze = $BattleHaze
+@onready var _player_blood: BloodStains = $PlayerBlood
+@onready var _kill_cam: KillCam = $KillCam
 
 var _seed: int = 0
 ## Segments by index (0 = the first, negative to the left): index -> GeneratedWorld.
@@ -61,9 +76,12 @@ func _ready() -> void:
 	_atmosphere.add_sky_users(_world.get_hazed_materials())
 	_player.fell_out_of_world.connect(_respawn)
 	_npcs.npc_died.connect(_on_npc_died)
+	_npcs.npc_decapitated.connect(_on_npc_decapitated)
 	_pickups.collected.connect(_on_pickup_collected)
 	_dust.watch(_player.rig)
+	_player_blood.track(_player.rig)
 	_footsteps.watch(_player.rig)
+	_player.jumped.connect(func() -> void: _footsteps.play_jump(_player.global_position))
 	_hover.interacted.connect(_on_interacted)
 	_game_hud.loot.visibility_changed.connect(func() -> void:
 		if not _game_hud.loot.visible:
@@ -74,12 +92,17 @@ func _ready() -> void:
 	if combat != null:
 		combat.swing_started.connect(_on_swing_started)
 		combat.hit_landed.connect(_on_hit_landed)
+		combat.item_swapped.connect(func(_item: HandItem, _drawn: bool) -> void: _game_hud.play_item_sound())
 	_start_world(start_seed if start_seed != 0 else _random_seed())
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"debug_new_world"):
 		_start_world(_random_seed())
+	elif event.is_action_pressed(&"debug_rain"):
+		var weather: Weather = get_node_or_null(^"Weather") as Weather
+		if weather != null:
+			weather.toggle_test_rain()
 	elif event.is_action_pressed(&"toggle_hud"):
 		_hud.visible = not _hud.visible
 
@@ -127,16 +150,36 @@ func _random_seed() -> int:
 	return randi_range(1, 999999)
 
 
-## A sword hit something: the impact burst, and a zoom punch on heavy hits.
+## A sword hit something: the impact burst, a cloud of dust off the body, blood (drops,
+## a splat, stains where it lands; on the player; the battle haze), the splat sound (and
+## sometimes a grunt), maybe a slow-motion kill cam, a
+## camera pop; it starts (or keeps up) the combat music.
 func _on_hit_landed(target: Node2D, hit: MeleeHit) -> void:
 	_impacts.spawn(hit.point, hit.direction, hit.strength, (target as CanvasItem).z_index)
+	var target_rig: CanvasItem = target.get(&"rig") as CanvasItem
+	var draw_z: int = target.z_index + (target_rig.z_index if target_rig != null else 0)
+	_dust.puff_hit(hit.point, hit.direction, hit.strength, draw_z)
+	_blood.bleed(hit.point, hit.direction, hit.strength, draw_z, target.z_index)
+	_haze.add_blow(hit.point, hit.strength)
+	_player_blood.add_blow(hit.strength)
+	_combat_audio.play_hit(hit.point, hit.strength)
+	_combat_audio.play_grunt(hit.point)
+	_music.notify_hit()
 	_damage_numbers.spawn(hit.point + Vector2(0.0, -10.0), hit.damage, hit.heavy, hit.direction)
+	# Sometimes a charged kill amid a lot of blood plays in slow motion, zoomed in.
+	var health: Variant = target.get(&"health")
+	if hit.heavy and health != null and float(health) <= 0.0:
+		_kill_cam.on_kill(hit.point, true)
 	# A pop like the swing's: a quick hit's size, a heavy one by its strength.
 	_camera.zoom_pop(hit.strength if hit.heavy else _camera.pop_quick_share)
 
 
 func _on_swing_started(_weapon: MeleeWeapon, heavy: bool) -> void:
 	_camera.zoom_pop(1.0 if heavy else _camera.pop_quick_share)
+	_combat_audio.play_swing(_player.global_position + Vector2(0.0, -90.0), heavy)
+	_music.notify_swing()
+	if _music.is_in_combat():
+		_player_blood.keep()
 
 
 func _respawn() -> void:
@@ -161,6 +204,8 @@ func _start_world(world_seed: int) -> void:
 	_last = 0
 	_pickups.clear()
 	_npcs.clear()
+	_blood.clear()
+	_haze.clear()
 	_loot.clear()
 	_world.position = Vector2.ZERO
 	_world.generate(_segment_seed(0))
@@ -259,17 +304,80 @@ func _middle_column(layout: WorldLayout) -> int:
 	return middle
 
 
+## A head came off: the neck spurts blood a few times, weaker each time, along the neck.
+func _on_npc_decapitated(npc: NpcController) -> void:
+	for i: int in decapitation_spurts:
+		if not is_instance_valid(npc):
+			return
+		var neck: Transform2D = npc.get_neck()
+		var draw_z: int = npc.z_index + npc.rig.z_index
+		# bleed() sends most drops back against its direction: spray them out of the neck.
+		_blood.bleed(neck.origin, -neck.x, lerpf(1.0, 0.25, float(i) / maxf(decapitation_spurts - 1, 1)),
+				draw_z, npc.z_index)
+		await get_tree().create_timer(decapitation_spurt_gap).timeout
+
+
 ## A dead NPC may drop coins (its definition's chance and count): they pop out of the body
-## and come to rest on the ground under them.
+## and come to rest on the ground under them, never into a wall: they fly away from a wall
+## close on one side, and bounce off walls within reach (see coin_wall_reach).
 func _on_npc_died(npc: NpcController) -> void:
 	var definition: NpcDefinition = npc.definition
+	if definition != null and definition.xp > 0:
+		var chest: Node2D = npc.rig.find_child("Torso", true, false) as Node2D
+		_damage_numbers.spawn_xp(chest.global_position if chest != null else npc.global_position + Vector2(0.0, -90.0),
+			definition.xp)
 	if coin == null or definition == null or randf() >= definition.coin_drop_chance:
 		return
 	var count: int = randi_range(definition.coin_drop_count.x, maxi(definition.coin_drop_count.y, definition.coin_drop_count.x))
+	var hip: Node2D = npc.rig.find_child("Hip", true, false) as Node2D
+	var from: Vector2 = Vector2(hip.global_position.x, npc.global_position.y) if hip != null else npc.global_position
+	var space: PhysicsDirectSpaceState2D = get_world_2d().direct_space_state
+	var left: float = _wall_distance(space, from, -1.0, npc.z_index)
+	var right: float = _wall_distance(space, from, 1.0, npc.z_index)
+	var limits := Vector2(from.x - left + coin_room, from.x + right - coin_room)
+	if limits.x > limits.y:
+		limits = Vector2.ONE * (limits.x + limits.y) * 0.5
+	# A wall close on one side only: every coin flies the other way.
+	var away: float = 0.0
+	if left < coin_wall_clear and right >= coin_wall_clear:
+		away = 1.0
+	elif right < coin_wall_clear and left >= coin_wall_clear:
+		away = -1.0
 	for i: int in count:
-		var at: Vector2 = npc.global_position + Vector2(randf_range(-26.0, 26.0), 0.0)
-		var pickup: Pickup = _pickups.spawn(coin, at, npc.z_index + 5)
-		pickup.pop(randf_range(260.0, 420.0))
+		# They burst out of the body to either side, up, and land around it.
+		var side: float = (float(i) - float(count - 1) * 0.5) + randf_range(-0.6, 0.6)
+		if away != 0.0:
+			side = away * (absf(side) + randf_range(0.3, 0.8))
+		var x: float = clampf(from.x + randf_range(-8.0, 8.0), limits.x, limits.y)
+		var pickup: Pickup = _pickups.spawn(coin, Vector2(x, from.y), npc.z_index + 5)
+		pickup.pop(randf_range(380.0, 520.0), clampf(side * 70.0, -110.0, 110.0), limits)
+
+
+## How far (px, up to coin_wall_reach) the nearest wall is from [param from] (on the
+## ground) toward [param direction] (-1 left, 1 right), anywhere from just above the ground
+## to a coin's flight height. One-way surfaces (crates, mesa tops) and surfaces at other
+## depths than [param depth] don't count.
+func _wall_distance(space: PhysicsDirectSpaceState2D, from: Vector2, direction: float, depth: int) -> float:
+	var nearest: float = coin_wall_reach
+	for height: float in [10.0, 45.0, 90.0, 140.0]:
+		var start: Vector2 = from + Vector2(0.0, -height)
+		var end: Vector2 = from + Vector2(direction * coin_wall_reach, -height)
+		var exclude: Array[RID] = []
+		for attempt: int in 6:
+			var query := PhysicsRayQueryParameters2D.create(start, end, GroundProbe.GROUND_MASK, exclude)
+			var hit: Dictionary = space.intersect_ray(query)
+			if hit.is_empty():
+				break
+			var other: CollisionObject2D = hit.collider as CollisionObject2D
+			if other != null and int(other.get_meta(&"stand_z", depth)) != depth:
+				exclude.append(other.get_rid())  # a surface at another depth
+				continue
+			if other != null and GroundProbe.is_one_way(other, int(hit.shape)):
+				start = (hit.position as Vector2) + Vector2(direction * 2.0, 0.0)  # pass through it
+				continue
+			nearest = minf(nearest, absf((hit.position as Vector2).x - from.x))
+			break
+	return nearest
 
 
 func _scatter_coins(segment: GeneratedWorld, clear_column: int) -> void:

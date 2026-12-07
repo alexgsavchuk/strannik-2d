@@ -1,14 +1,31 @@
 # Audio
 
-Sound effects. There's no music or audio settings yet; everything plays on the Master bus.
+Sound effects, music and ambience. There are no audio settings yet. Sound effects play on the Master bus; music on a `Music` bus and owls on an `OwlEcho` bus, both made at runtime by `MusicDirector` (the project has no bus layout file yet) and sent to Master.
 
 ## Files
 
 | File | What |
 |---|---|
 | `scripts/audio/sound_pool.gd` | `SoundPool` (Node2D): a few reusable `AudioStreamPlayer2D`s (`voices` 6) |
-| `scripts/audio/footstep_audio.gd` | `FootstepAudio` (a `SoundPool`): footstep sounds for a `HumanoidRig` |
+| `scripts/audio/footstep_audio.gd` | `FootstepAudio` (a `SoundPool`): footsteps, landings and impacts for a `HumanoidRig`; the player's jump |
+| `scripts/audio/combat_audio.gd` | `CombatAudio` (a `SoundPool`, node `CombatAudio` in the test level): sword swings, hits on bodies, grunts |
+| `scripts/audio/music_director.gd` | `MusicDirector` (node `Music` in the test level): day/night music, combat music, owls, crickets |
+| `scripts/audio/weather_audio.gd` | `WeatherAudio` (node `WeatherAudio` in the test level): rain and thunder |
+| `scripts/ui/game_hud.gd` | Plays the item sound (see "Items") |
 | `assets/audio/footsteps/footstep_grass_1..5.wav` | Grass footsteps |
+| `assets/audio/footsteps/ground_impact.wav` | Landings and bodies slamming into the ground or a wall |
+| `assets/audio/player/jump.wav` | The player's jump (32-bit float WAV) |
+| `assets/audio/voice/grunt_1..9.wav` | Grunts of a body that is hit: cut from the user's `grunt.wav` (2026-12-06; one 11 s take of nine grunts, split at the silences with a 6 ms fade-in and 30 ms fade-out each) |
+| `assets/audio/characters/poop_2.wav` | An NPC pooping (0.36 s; the user's `poop_2.wav`, 2026-12-06). Played by `Droppings` (see `characters.md` "Droppings") |
+| `assets/audio/ui/item_equip.wav` | Taking loot, equipping |
+| `assets/audio/ambience/crickets.wav` | Crickets (16 s) |
+| `assets/audio/ambience/rain_loop.wav` | Rain (50 s, 24-bit stereo; quiet: about −41 dB RMS, peak 0.2). Imported with loop mode Forward (`edit/loop_mode=2`), so it loops whole |
+| `assets/audio/ambience/thunder_crack.wav` | Thunder (14 s, float stereo; crack and long rumble, peak 0.27, about −38 dB RMS) |
+| `assets/audio/combat/sword_swing.wav`, `splat_1.mp3`, `splat_2.mp3` | Sword swing; hits on bodies |
+| `assets/audio/music/overclear_woodland.mp3` | Day music ("Overclear Woodland") |
+| `assets/audio/music/night_over_the_steppe.mp3` | Night music ("Night over the Steppe") |
+| `assets/audio/music/blood_of_the_earth.mp3` | Combat music ("Blood of the Earth") |
+| `assets/audio/ambience/owl_hoot.wav` | Owl hoot |
 | `assets/audio/pickups/484344__inspectorj__bike-bell-ding-single-01-01.wav` | The coin ding. Freesound #484344 by InspectorJ (keep the file name for credits; InspectorJ's sounds are typically CC BY, so credit them in the game) |
 
 ## SoundPool
@@ -22,6 +39,13 @@ Sound effects. There's no music or audio settings yet; everything plays on the M
 - **Sound choice:** each step plays one of the five grass sounds at random, never the same one twice in a row, at pitch 0.9–1.1.
 - **Volume:** set by the step's strength: `walk_volume_db` −14 at walking strength (0.4), up to `run_volume_db` −7 running (1.0). Softer steps (crouching) get quieter in proportion.
 
+- **Impacts (`play_impact(at, strength, volume_offset_db)`):** `impact_sound` (`ground_impact.wav`) when a character lands (the rig's `landed`: a jump, a fall, a knockback landing; strength 0.25–1 by fall speed) or slams into something (`impacted`: knocked back into a wall, a ragdoll part hitting the ground or a wall). Volume −20 dB at strength 0 up to −5 dB at 1 (±1 dB); pitch 1.08 down to 0.86 by strength (×0.96–1.04). Impacts within `impact_gap` 0.06 s of the last play once, so a tumbling ragdoll doesn't stack them. `watch(rig)` connects both for the player; `NpcSpawner` plays NPCs' through `play_impact` like their steps (on screen only, −3 dB).
+- **Jump (`play_jump(at)`):** `jump_sound` at `jump_volume_db` −9 (±1 dB), pitch 0.95–1.06, on the player's `PlayerController.jumped` signal (emitted when a jump takes off; NPC hops emit it too but nothing listens).
+
+## Items
+
+`GameHud` plays `item_move_sound` (`item_equip.wav`, non-positional, `item_move_volume_db` −8, pitch 0.96–1.04) when an item goes from a loot list into the backpack (or straight onto the body), or onto the body from the backpack: `ItemHand.item_moved(from, to)` (slot kinds) with `from` LOOT or `to` EQUIPMENT, and Loot All once if it took anything. Drawing or stowing a hand item (quick slots, keys 1/2: sword, shield) plays it too, from `PlayerCombat.item_swapped` (the moment the hand reaches the pack; since 2026-12-06). `play_item_sound()` is public for this. `ItemHand` emits `item_moved` when a dropped stack is (at least partly) placed in another slot, when a loot row is double/Shift-clicked into the backpack, and when a double click equips or unequips. Moves within the backpack, unequipping and putting a stack back where it came from are silent.
+
 ## Pickups
 
 `PickupDefinition`'s Sound group sets these; the gold coin uses the bell ding for both.
@@ -31,3 +55,24 @@ Sound effects. There's no music or audio settings yet; everything plays on the M
   - Volume: `land_volume_db` (−24) for a 300 px/s landing, quieter for slower ones (linear, down to 15%).
 - **Pitch:** both use `sound_pitch` 0.96–1.04.
 - **Pool:** the manager plays them through its own `SoundPool` child, `Sounds`.
+
+## Combat sounds (`CombatAudio`)
+
+The test level calls these from `PlayerCombat`'s signals (positional, through the pool's 6 voices).
+- **Swing (`play_swing(at, heavy)`, on `swing_started`):** `sword_swing.wav` from the player's chest (90 px above the feet), at `swing_volume_db` −8 (heavy +2.5 dB) and pitch 0.92–1.12 (heavy 0.14 lower), ± `volume_jitter_db` 1.5 dB per swing.
+- **Hit (`play_hit(at, strength)`, on `hit_landed`):** one of `hit_sounds` (the two splats), never the same twice in a row, at the hit point; −9 dB at strength 0 up to −3 dB at 1, ± 1.5 dB, pitch 0.9–1.1.
+- **Grunt (`play_grunt(at)`, on `hit_landed`):** with `grunt_chance` 50%, one of `grunt_sounds` (the nine grunts), never the same twice in a row, at the hit point, `grunt_volume_db` +1 (± 1.5 dB; −6 until 2026-12-06), pitch 0.92–1.08. None within `grunt_gap` 0.4 s of the last, so only one grunt plays at a time.
+
+## Music (`MusicDirector`)
+
+- **Day and night:** `day_music` plays at dawn, day and dusk, `night_music` at night (`DayNight.get_phase()`), at `music_volume_db` −12. A phase change crossfades them over `crossfade_time` 4 s; the music also fades in over 4 s at the start. Every fade moves a level 0..1 linearly and sets the volume to `sin(smoothstep(level) × π/2)`: equal-power (a crossfade doesn't dip) and eased at both ends, so a fade neither starts nor ends abruptly (eased since 2026-12-06). A track that fades out is paused (`stream_paused`), not stopped, so it resumes where it left off. MP3 and Ogg streams are set to loop when loaded.
+- **Combat:** `notify_hit()` (the level calls it on every `hit_landed`) starts combat; hits and `notify_swing()` (on `swing_started`, only while in combat) keep it going. Combat ends `combat_timeout` 4 s after the last of them. When combat starts with the combat track silent, `combat_music` starts at a random point (at least `combat_start_margin` 30 s before its end) and fades in over `combat_fade_in` 1.5 s at `combat_volume_db` −9, while the day/night track fades out and pauses. `combat_linger` 3 s after combat ends it fades out over `combat_fade_out` 5 s (linger 5 → 3 s on 2026-12-05; fade 3.5 → 2.1 s then, 5 s since 2026-12-06) and the current day/night track fades back in where it left off; the combat track is then stopped, so the next fight starts it at a new random point. Combat starting again before it has faded out keeps it playing (fading back up from where it is).
+- **Dark:** owls and crickets wait until sunset has turned into night: the night phase and `DayNight.get_progress()` ≥ `dark_progress` 1.06, partway through the sky's change from its dusk look (0.97) to its night look (1.14); about 22 s after sunset at the default 6-minute night. (Until 2026-12-06 owls started 2 s after sunset; then briefly at 1.14, about 50 s after.)
+- **Owls:** `owl_sound` hoots `owl_first_delay` 1 s after it gets dark (or after the start, if it starts in the dark), then every `owl_interval` 25–55 s through the night, combat music or not (since 2026-12-06; they used to be skipped during combat). Volume `owl_volume_db` −9 (−2..+1 dB), pitch 0.94–1.04, non-positional. The `OwlEcho` bus has an `AudioEffectDelay`: two repeats at `owl_echo_ms` 340 and 690 ms, `owl_echo_db` −9 and −16 dB, panned −0.35 / +0.35, no feedback.
+- **Crickets:** while it is dark and there's no combat, a stretch of `crickets_sound` plays now and then: the first `crickets_first_delay` 6–20 s after dark, then `crickets_interval` 18–50 s after the last one ends. Each lasts `crickets_length` 5–11 s, starting at a random point of the 16 s file (so it never runs off its end), fading in and out over `crickets_fade` 1.8 s, at `crickets_volume_db` −15, non-positional on Master. Combat fades a stretch out (in half the time) and ends it; daybreak fades it out.
+
+## Weather (`WeatherAudio`)
+
+Both non-positional on Master, from `Weather` (see `weather.md`).
+- **Rain:** `rain_sound` loops while `Weather.get_rain()` > 0, starting at a random point of the loop; volume `rain_volume_db` +10 at full rain, scaled by rain ^ `rain_curve` 0.8 in amplitude: light rain (0.35) about +2.6 dB. It follows the rain as it builds and eases off, and stops when the rain does.
+- **Thunder:** while rain ≥ `thunder_min_rain` 0.7 (heavy rain), the first crack `thunder_first_delay` 5–18 s after it gets that heavy, then every `thunder_interval` 20–55 s (longer than the 14 s sound, so they never overlap). Volume `thunder_volume_db` +8 to +11 dB (the file peaks at 0.27, so this stays under clipping), pitch 0.86–1.04. `play_thunder()` plays one at once.

@@ -1,0 +1,195 @@
+[gd_resource type="Resource" script_class="RagdollSettings" load_steps=18 format=3 uid="uid://do6ac0q0jplxc"]
+
+[ext_resource type="Script" path="res://scripts/characters/ragdoll_part.gd" id="1_afkt4"]
+[ext_resource type="Script" uid="uid://cakxjo76gjqjd" path="res://scripts/characters/ragdoll_settings.gd" id="2_vuup8"]
+
+[sub_resource type="Resource" id="Resource_45jc3"]
+script = ExtResource("1_afkt4")
+bone = &"Hip"
+mass_share = 15.0
+radius = 15.0
+limit_low = 0.0
+limit_high = 0.0
+linear_damp = 0.6
+angular_damp = 3.0
+
+[sub_resource type="Resource" id="Resource_ot0f1"]
+script = ExtResource("1_afkt4")
+bone = &"Torso"
+mass_share = 30.0
+radius = 17.0
+limit_low = -120.0
+limit_high = -60.0
+linear_damp = 0.6
+angular_damp = 3.0
+
+[sub_resource type="Resource" id="Resource_57fvo"]
+script = ExtResource("1_afkt4")
+bone = &"Head"
+mass_share = 8.0
+radius = 12.0
+limit_low = -40.0
+limit_high = 60.0
+linear_damp = 0.6
+angular_damp = 3.0
+
+[sub_resource type="Resource" id="Resource_4qsi0"]
+script = ExtResource("1_afkt4")
+bone = &"UpperArmBack"
+mass_share = 3.0
+radius = 6.0
+limit_low = 10.0
+limit_high = 240.0
+linear_damp = 0.6
+angular_damp = 4.0
+
+[sub_resource type="Resource" id="Resource_6c7lm"]
+script = ExtResource("1_afkt4")
+bone = &"ForearmBack"
+mass_share = 2.0
+radius = 5.0
+limit_low = -145.0
+limit_high = 0.0
+linear_damp = 0.6
+angular_damp = 4.0
+
+[sub_resource type="Resource" id="Resource_10eb2"]
+script = ExtResource("1_afkt4")
+bone = &"HandBack"
+mass_share = 0.6
+radius = 5.0
+limit_low = -40.0
+limit_high = 40.0
+linear_damp = 0.6
+angular_damp = 4.0
+
+[sub_resource type="Resource" id="Resource_y0ha1"]
+script = ExtResource("1_afkt4")
+bone = &"UpperArmFront"
+mass_share = 3.0
+radius = 6.0
+limit_low = 10.0
+limit_high = 240.0
+linear_damp = 0.6
+angular_damp = 4.0
+
+[sub_resource type="Resource" id="Resource_gjyyc"]
+script = ExtResource("1_afkt4")
+bone = &"ForearmFront"
+mass_share = 2.0
+radius = 5.0
+limit_low = -145.0
+limit_high = 0.0
+linear_damp = 0.6
+angular_damp = 4.0
+
+[sub_resource type="Resource" id="Resource_l6748"]
+script = ExtResource("1_afkt4")
+bone = &"HandFront"
+mass_share = 0.6
+radius = 5.0
+limit_low = -40.0
+limit_high = 40.0
+linear_damp = 0.6
+angular_damp = 4.0
+
+[sub_resource type="Resource" id="Resource_elwof"]
+script = ExtResource("1_afkt4")
+bone = &"ThighBack"
+mass_share = 10.0
+radius = 8.0
+limit_low = -30.0
+limit_high = 110.0
+linear_damp = 0.6
+angular_damp = 4.0
+
+[sub_resource type="Resource" id="Resource_kmkhk"]
+script = ExtResource("1_afkt4")
+bone = &"ShinBack"
+mass_share = 4.5
+radius = 6.0
+limit_low = 0.0
+limit_high = 140.0
+linear_damp = 0.6
+angular_damp = 4.0
+
+[sub_resource type="Resource" id="Resource_xyul6"]
+script = ExtResource("1_afkt4")
+bone = &"FootBack"
+mass_share = 1.5
+radius = 5.0
+limit_low = -135.0
+limit_high = -45.0
+linear_damp = 0.6
+angular_damp = 4.0
+
+[sub_resource type="Resource" id="Resource_wku7j"]
+script = ExtResource("1_afkt4")
+bone = &"ThighFront"
+mass_share = 10.0
+radius = 8.0
+limit_low = -30.0
+limit_high = 110.0
+linear_damp = 0.6
+angular_damp = 4.0
+
+[sub_resource type="Resource" id="Resource_br4eg"]
+script = ExtResource("1_afkt4")
+bone = &"ShinFront"
+mass_share = 4.5
+radius = 6.0
+limit_low = 0.0
+limit_high = 140.0
+linear_damp = 0.6
+angular_damp = 4.0
+
+[sub_resource type="Resource" id="Resource_7axol"]
+script = ExtResource("1_afkt4")
+bone = &"FootFront"
+mass_share = 1.5
+radius = 5.0
+limit_low = -135.0
+limit_high = -45.0
+linear_damp = 0.6
+angular_damp = 4.0
+
+[resource]
+script = ExtResource("2_vuup8")
+parts = Array[ExtResource("1_afkt4")]([SubResource("Resource_45jc3"), SubResource("Resource_ot0f1"), SubResource("Resource_57fvo"), SubResource("Resource_4qsi0"), SubResource("Resource_6c7lm"), SubResource("Resource_10eb2"), SubResource("Resource_y0ha1"), SubResource("Resource_gjyyc"), SubResource("Resource_l6748"), SubResource("Resource_elwof"), SubResource("Resource_kmkhk"), SubResource("Resource_xyul6"), SubResource("Resource_wku7j"), SubResource("Resource_br4eg"), SubResource("Resource_7axol")])
+total_mass = 70.0
+gravity = 2400.0
+substeps = 6
+iterations = 12
+min_iterations = 4
+converged_px = 0.02
+collision_mask = 1
+contact_margin = 2.0
+static_friction = 0.9
+dynamic_friction = 0.6
+static_slip = 0.05
+contact_restitution = 0.0
+joint_damping = 4.0
+landed_joint_damping = 10.0
+limit_stiffness = 1.0
+limit_slack = 0.5
+hit_local_share = 0.45
+max_part_hit_speed = 300.0
+headshot_scale = 1.6
+heavy_scale = 1.0
+max_speed = 1600.0
+max_spin = 30.0
+grounded_linear_damp = 1.0
+grounded_angular_damp = 2.0
+part_sleep_speed = 20.0
+part_sleep_spin = 1.0
+part_sleep_time = 0.15
+wake_speed = 60.0
+rest_speed = 8.0
+rest_spin = 0.3
+rest_hold = 0.25
+max_time = 6.0
+max_active = 8
+impact_speed = 280.0
+impact_full_speed = 1100.0
+impact_cooldown = 0.35
+impact_gap = 0.08

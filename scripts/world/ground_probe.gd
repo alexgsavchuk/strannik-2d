@@ -25,3 +25,15 @@ static func below(space: PhysicsDirectSpaceState2D, at: Vector2, max_drop: float
 	hit["stand_z"] = int(collider.get_meta(&"stand_z", 0)) if collider != null else 0
 	hit["inside"] = from_inside and (hit.normal as Vector2) == Vector2.ZERO
 	return hit
+
+
+## Whether shape [param shape_index] of [param other] is one-way (a crate or mesa top:
+## solid from above only).
+static func is_one_way(other: CollisionObject2D, shape_index: int) -> bool:
+	var owner_id: int = other.shape_find_owner(shape_index)
+	if owner_id < 0:
+		return false
+	if other.is_shape_owner_one_way_collision_enabled(owner_id):
+		return true
+	var shape_owner: Object = other.shape_owner_get_owner(owner_id)
+	return shape_owner is CollisionShape2D and (shape_owner as CollisionShape2D).one_way_collision
