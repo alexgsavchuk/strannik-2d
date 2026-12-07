@@ -1,7 +1,7 @@
 class_name MeleeHit
 extends RefCounted
-## One melee hit on a target: where and how it landed. Made by [PlayerCombat] and given to
-## the target's [code]take_hit(hit)[/code].
+## One melee hit on a target: where and how it landed. Made by [PlayerCombat] (the
+## player's or an NPC's) and given to the target's [code]take_hit(hit)[/code].
 
 ## World point of impact (on the target's body).
 var point: Vector2
@@ -18,3 +18,8 @@ var heavy: bool
 ## Whole points of damage (already varied).
 var damage: int
 var attacker: Node2D
+## Set by the target's take_hit: its shield stopped the blow (no damage, no blood).
+var blocked: bool = false
+## Set with blocked when the blow was heavy: it broke the guard (the shield is knocked
+## aside for a moment and the blocker is shoved back further).
+var guard_broken: bool = false

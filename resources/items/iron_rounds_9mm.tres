@@ -1,14 +1,14 @@
-[gd_resource type="Resource" script_class="ItemDefinition" load_steps=3 format=3]
+[gd_resource type="Resource" script_class="ItemDefinition" load_steps=3 format=3 uid="uid://bkogcrv6qd5l0"]
 
-[ext_resource type="Script" path="res://scripts/items/item_definition.gd" id="1"]
-[ext_resource type="Texture2D" path="res://assets/items/icons/iron_rounds_9mm.png" id="2"]
+[ext_resource type="Script" uid="uid://yy4uqdqskfyk" path="res://scripts/items/item_definition.gd" id="1"]
+[ext_resource type="Texture2D" uid="uid://b83nbapmvcm3o" path="res://assets/items/icons/iron_rounds_9mm.png" id="2"]
 
 [resource]
 script = ExtResource("1")
 display_name = "Iron 9mm Rounds"
 type = 1
 rarity = 0
-material = "Iron"
+material = 3
 subtype = "9mm"
 description = "Iron-cased 9mm rounds that fit most pistols. The casing shatters on first impact."
 worth = 5

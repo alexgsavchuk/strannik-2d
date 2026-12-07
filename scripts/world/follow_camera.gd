@@ -40,8 +40,8 @@ extends Camera2D
 @export var speed_sharpness: float = 3.0
 ## Speeds (px/s) that get walk_zoom and run_zoom. The target's own walk_speed and
 ## run_speed are used instead when it has them.
-@export var walk_speed: float = 180.0
-@export var run_speed: float = 380.0
+@export var walk_speed: float = 205.0
+@export var run_speed: float = 430.0
 
 @export_group("Combat zoom")
 ## Share of the zoom given up at a full wind-up (0.08 = 8% wider), and how quickly (1/s)

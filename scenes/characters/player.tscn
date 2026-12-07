@@ -1,11 +1,8 @@
-[gd_scene load_steps=20 format=3]
+[gd_scene load_steps=21 format=3]
 
 [ext_resource type="Script" path="res://scripts/characters/player_controller.gd" id="1"]
 [ext_resource type="PackedScene" path="res://scenes/characters/humanoid_rig.tscn" id="2"]
 [ext_resource type="Script" path="res://scripts/combat/player_combat.gd" id="6"]
-[ext_resource type="Resource" path="res://resources/combat/sword_test.tres" id="7"]
-[ext_resource type="Resource" path="res://resources/combat/buckler.tres" id="8"]
-[ext_resource type="Script" path="res://scripts/combat/hand_item.gd" id="9"]
 [ext_resource type="Script" path="res://scripts/items/player_inventory.gd" id="10"]
 [ext_resource type="Script" path="res://scripts/items/item_definition.gd" id="11"]
 [ext_resource type="Script" path="res://scripts/items/item_amount.gd" id="12"]
@@ -15,6 +12,8 @@
 [ext_resource type="Resource" path="res://resources/items/green_gem.tres" id="16"]
 [ext_resource type="Resource" path="res://resources/items/belt_sash_red.tres" id="17"]
 [ext_resource type="Resource" path="res://resources/items/iron_rounds_9mm.tres" id="18"]
+[ext_resource type="Resource" path="res://resources/items/iron_sword.tres" id="19"]
+[ext_resource type="Resource" path="res://resources/items/buckler.tres" id="20"]
 
 [sub_resource type="CapsuleShape2D" id="body"]
 radius = 16.0
@@ -35,6 +34,16 @@ script = ExtResource("12")
 item = ExtResource("17")
 count = 1
 
+[sub_resource type="Resource" id="start_sword"]
+script = ExtResource("12")
+item = ExtResource("19")
+count = 1
+
+[sub_resource type="Resource" id="start_buckler"]
+script = ExtResource("12")
+item = ExtResource("20")
+count = 1
+
 [sub_resource type="Resource" id="start_rounds"]
 script = ExtResource("12")
 item = ExtResource("18")
@@ -44,6 +53,10 @@ count = 120
 collision_layer = 2
 floor_snap_length = 6.0
 script = ExtResource("1")
+walk_speed = 205.0
+run_speed = 430.0
+backtrack_speed = 165.0
+crouch_speed = 135.0
 
 [node name="Body" type="CollisionShape2D" parent="."]
 position = Vector2(0, -75)
@@ -51,12 +64,12 @@ shape = SubResource("body")
 
 [node name="Combat" type="Node" parent="."]
 script = ExtResource("6")
-quick_belt = Array[ExtResource("9")]([ExtResource("7"), ExtResource("8")])
 
 [node name="Rig" parent="." instance=ExtResource("2")]
 
-[node name="Inventory" type="Node" parent="." node_paths=PackedStringArray("equipment")]
+[node name="Inventory" type="Node" parent="." node_paths=PackedStringArray("equipment", "combat")]
 script = ExtResource("10")
 equipment = NodePath("../Rig/Equipment")
+combat = NodePath("../Combat")
 starting_equipment = Array[ExtResource("11")]([ExtResource("13"), ExtResource("14")])
-starting_backpack = Array[ExtResource("12")]([SubResource("start_red_gems"), SubResource("start_green_gems"), SubResource("start_red_sash"), SubResource("start_rounds")])
+starting_backpack = Array[ExtResource("12")]([SubResource("start_red_gems"), SubResource("start_green_gems"), SubResource("start_red_sash"), SubResource("start_rounds"), SubResource("start_sword"), SubResource("start_buckler")])

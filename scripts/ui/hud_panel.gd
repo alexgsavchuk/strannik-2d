@@ -11,6 +11,8 @@ signal drag_requested(panel: HudPanel, wanted: Vector2)
 signal close_requested(panel: HudPanel)
 ## A mouse button went down on the panel itself (not on a slot or button in it).
 signal background_pressed
+## [method close] was called and it stays on screen for close_delay s before hiding.
+signal closing_started
 
 @export var title: String = ""
 ## Whether it has an X button and closes with Esc. The character frame doesn't.
@@ -37,6 +39,9 @@ signal background_pressed
 ## Gap (texture px) between the X and the panel's right edge.
 @export var close_margin: float = 5.0
 
+## Seconds it stays on screen after [method close] (taking no input) so it can be
+## animated out (by whoever listens to closing_started). 0: it hides at once.
+var close_delay: float = 0.0
 var ui_scale: float = 1.0
 ## Whether it has been placed yet (it opens at its home corner the first time).
 var placed: bool = false
@@ -46,6 +51,10 @@ var _close: TextureButton
 var _dragging: bool = false
 var _grab: Vector2 = Vector2.ZERO
 var _alpha: Image
+var _closing: bool = false
+var _close_token: int = 0
+## Mouse filters of it and its controls, kept while closing (they ignore the mouse then).
+var _filters: Dictionary = {}
 
 
 ## Builds the title and X at [param scale_factor] (screen px per texture px).
@@ -133,6 +142,55 @@ static func bold_font() -> FontVariation:
 		_bold_font.base_font = ThemeDB.fallback_font
 		_bold_font.variation_embolden = 0.7
 	return _bold_font
+
+
+## Shown and not closing.
+func is_open() -> bool:
+	return visible and not _closing
+
+
+## Shows it (calling off a closing in progress).
+func open() -> void:
+	_end_closing()
+	visible = true
+
+
+## Hides it, at once or after close_delay (see closing_started).
+func close() -> void:
+	if not visible or _closing:
+		return
+	if close_delay <= 0.0 or not is_inside_tree():
+		visible = false
+		return
+	_closing = true
+	_close_token += 1
+	var token: int = _close_token
+	_filters.clear()
+	_ignore_mouse(self)
+	closing_started.emit()
+	get_tree().create_timer(close_delay).timeout.connect(func() -> void:
+		if _closing and token == _close_token:
+			_end_closing()
+			visible = false)
+
+
+func _ignore_mouse(node: Node) -> void:
+	var control := node as Control
+	if control != null:
+		_filters[control] = control.mouse_filter
+		control.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for child: Node in node.get_children():
+		_ignore_mouse(child)
+
+
+func _end_closing() -> void:
+	if not _closing:
+		return
+	_closing = false
+	for control: Variant in _filters:
+		if is_instance_valid(control):
+			(control as Control).mouse_filter = _filters[control]
+	_filters.clear()
 
 
 ## Clicks on see-through pixels (e.g. around the round character frame) pass to the world.

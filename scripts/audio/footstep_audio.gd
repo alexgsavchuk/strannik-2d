@@ -23,6 +23,10 @@ extends SoundPool
 @export var impact_volume_db: Vector2 = Vector2(-20.0, -5.0)
 @export var impact_pitch: Vector2 = Vector2(0.86, 1.08)
 @export var impact_gap: float = 0.06
+## A stomp landing: the impact sound this much over a full-strength impact (dB, at full
+## strength; less for a weaker stomp), pitched lower. Plays even right after another impact.
+@export var stomp_boost_db: float = 6.0
+@export var stomp_pitch: Vector2 = Vector2(0.7, 0.82)
 @export_group("Jump")
 @export var jump_sound: AudioStream
 @export var jump_volume_db: float = -9.0
@@ -54,10 +58,21 @@ func play_impact(at: Vector2, strength: float, volume_offset_db: float = 0.0) ->
 
 
 ## A jump at [param at] (world), at a slightly random pitch.
-func play_jump(at: Vector2) -> void:
+## A stomp landing at [param at] with [param strength] 0..1: louder and deeper than a landing.
+func play_stomp(at: Vector2, strength: float) -> void:
+	if impact_sound == null:
+		return
+	_impact_time = Time.get_ticks_msec() / 1000.0
+	var s: float = clampf(strength, 0.0, 1.0)
+	play(impact_sound, at, impact_volume_db.y + lerpf(0.0, stomp_boost_db, s),
+		_rng.randf_range(stomp_pitch.x, stomp_pitch.y))
+
+
+func play_jump(at: Vector2, volume_offset_db: float = 0.0) -> void:
 	if jump_sound == null:
 		return
-	play(jump_sound, at, jump_volume_db + _rng.randf_range(-1.0, 1.0), _rng.randf_range(jump_pitch.x, jump_pitch.y))
+	play(jump_sound, at, jump_volume_db + volume_offset_db + _rng.randf_range(-1.0, 1.0),
+		_rng.randf_range(jump_pitch.x, jump_pitch.y))
 
 
 func _on_footstep(at: Vector2, strength: float, _draw_z: int) -> void:

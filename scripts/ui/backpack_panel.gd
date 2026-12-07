@@ -39,6 +39,7 @@ func set_gold(amount: int) -> void:
 	_gold.text = str(amount)
 
 
+
 ## Shows [param inventory]'s backpack; slots past its size stay empty.
 func show_backpack(inventory: PlayerInventory) -> void:
 	var bag: ItemDefinition = inventory.get_bag()

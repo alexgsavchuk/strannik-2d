@@ -31,7 +31,7 @@ extends Node2D
 ## Font size (screen px): a heavy hit's damage number (it pops in at 130% like them).
 @export var xp_font_size: int = 17
 ## Rise speed (px/s) at the start; it slows to rise_end of it (share) by the end.
-@export var xp_rise_speed: float = 120.0
+@export var xp_rise_speed: float = 150.0
 @export_range(0.0, 1.0) var xp_rise_end: float = 0.25
 @export var xp_life: float = 1.4
 @export_range(0.0, 1.0) var xp_fade_from: float = 0.55

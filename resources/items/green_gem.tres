@@ -1,14 +1,14 @@
-[gd_resource type="Resource" script_class="ItemDefinition" load_steps=3 format=3]
+[gd_resource type="Resource" script_class="ItemDefinition" load_steps=3 format=3 uid="uid://c2vyi4mna7d05"]
 
-[ext_resource type="Script" path="res://scripts/items/item_definition.gd" id="1"]
-[ext_resource type="Texture2D" path="res://assets/items/icons/green_gem.png" id="2"]
+[ext_resource type="Script" uid="uid://yy4uqdqskfyk" path="res://scripts/items/item_definition.gd" id="1"]
+[ext_resource type="Texture2D" uid="uid://cka23fpaih1e2" path="res://assets/items/icons/green_gem.png" id="2"]
 
 [resource]
 script = ExtResource("1")
 display_name = "Green Gem"
 type = 0
 rarity = 1
-material = ""
+material = 0
 subtype = ""
 description = "A green gem, cloudy at the heart. Peddlers swear it's an emerald."
 worth = 180

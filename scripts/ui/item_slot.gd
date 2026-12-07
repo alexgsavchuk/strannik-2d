@@ -5,7 +5,7 @@ extends Control
 ## painted slot shows. As a row (the loot list) it is the icon followed by the item's
 ## name and type line. Mouse presses and hovering go to the [GameHud] (see [ItemHand]).
 
-enum Kind { BACKPACK, EQUIPMENT, LOOT }
+enum Kind { BACKPACK, EQUIPMENT, LOOT, QUICK }
 
 signal hover_changed(slot: ItemSlot, inside: bool)
 signal pressed(slot: ItemSlot, event: InputEventMouseButton)
@@ -28,6 +28,14 @@ var stack: ItemStack
 var index: int = -1
 ## Equipment slot it shows (equipment panel only).
 var equip_slot: StringName = &""
+## Lit (a warm frame): its item is in hand (quick belt).
+var active: bool = false:
+	set(value):
+		if value != active:
+			active = value
+			queue_redraw()
+## The frame drawn around an active slot.
+const ACTIVE_COLOR := Color(1.0, 0.82, 0.45, 0.9)
 
 var _scale: float = 1.0
 var _row: bool = false
@@ -92,12 +100,16 @@ func _draw() -> void:
 	var offset := Vector2(0.0, 1.0) * _scale if _row else Vector2.ZERO
 	draw_texture_rect(stack.item.icon, Rect2(offset, Vector2(ICON, ICON) * _scale), false,
 		Color(1.12, 1.12, 1.12) if _hovered and not holding else Color.WHITE)
+	if active:
+		draw_rect(Rect2(offset, Vector2(ICON, ICON) * _scale).grow(-1.5 * _scale), ACTIVE_COLOR, false, 2.0 * _scale)
 
 
 ## Whether [param item] could be dropped here.
 func _takes(item: ItemDefinition) -> bool:
 	if item == null or kind == Kind.LOOT:
 		return false
+	if kind == Kind.QUICK:
+		return PlayerInventory.fits_belt(item)
 	return kind == Kind.BACKPACK or equip_slot in item.get_equip_slots()
 
 

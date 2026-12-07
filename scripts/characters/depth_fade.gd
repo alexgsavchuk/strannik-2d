@@ -36,6 +36,11 @@ func setup(body: CanvasItem, rig: Node2D) -> void:
 	_target_z = body.z_index
 
 
+## The depth it is at, or heading to (mid-fade).
+func get_depth() -> int:
+	return _target_z
+
+
 ## Moves the character to depth [param z], fading.
 func set_depth(z: int) -> void:
 	if z == _target_z:

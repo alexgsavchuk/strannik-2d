@@ -1,15 +1,15 @@
-[gd_resource type="Resource" script_class="ItemDefinition" load_steps=4 format=3]
+[gd_resource type="Resource" script_class="ItemDefinition" load_steps=4 format=3 uid="uid://yy5ja6m340nw"]
 
-[ext_resource type="Script" path="res://scripts/items/item_definition.gd" id="1"]
-[ext_resource type="Texture2D" path="res://assets/items/icons/backpack_small.png" id="2"]
-[ext_resource type="Resource" path="res://resources/gear/backpack_small.tres" id="3"]
+[ext_resource type="Script" uid="uid://yy4uqdqskfyk" path="res://scripts/items/item_definition.gd" id="1"]
+[ext_resource type="Texture2D" uid="uid://dmhww633rae66" path="res://assets/items/icons/backpack_small.png" id="2"]
+[ext_resource type="Resource" uid="uid://b3k5gmxu3qull" path="res://resources/gear/backpack_small.tres" id="3"]
 
 [resource]
 script = ExtResource("1")
 display_name = "Small Backpack"
 type = 2
 rarity = 0
-material = "Canvas"
+material = 1
 subtype = ""
 description = "A plain canvas pack on a leather strap. Room for the essentials, and not much else."
 worth = 30

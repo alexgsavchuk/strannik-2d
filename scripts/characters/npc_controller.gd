@@ -15,6 +15,12 @@ extends PlayerController
 ## kill instead lands first and plays a death animation). The body lies a while, fades
 ## and is removed.
 ##
+## Fighting ([constant Act.FIGHT], see "Fighting" in [NpcDefinition]): a hostile one goes
+## for the player once he is within its aggro range; any one does once he hits it or an NPC
+## near it. It draws its weapon (and shield, if it has one), runs or walks to him, kites
+## (little steps back and in) at about its reach, swings quick or heavy blows, and raises
+## its shield against his swings. It gives up once he has been far away a while.
+##
 ## Acts alternate with short pauses ([constant Act.IDLE]): pause, act, pause, act...
 ## It never walks off a drop higher than [member step_down]; it hops up steps up to
 ## [member step_up] and turns back at anything taller.
@@ -26,8 +32,10 @@ signal pooped(from: Vector2, ground: Vector2, draw_z: int)
 signal died(npc: NpcController)
 ## Its head was cut off by the killing blow (after [signal died]; the ragdoll has started).
 signal decapitated(npc: NpcController)
+## It started fighting [param target].
+signal aggroed(npc: NpcController, target: Node2D)
 
-enum Act { IDLE, WALK, LOOK_AROUND, FIDGET, HOP, SQUAT, CHAT, LISTEN, HURT, DEAD }
+enum Act { IDLE, WALK, LOOK_AROUND, FIDGET, HOP, SQUAT, CHAT, LISTEN, HURT, DEAD, FIGHT }
 enum Fidget { SCRATCH_HEAD, STRETCH, HANDS_ON_HIPS, LOOSEN_ARMS, CHECK_BELT }
 
 @export_group("Wandering")
@@ -43,6 +51,13 @@ enum Fidget { SCRATCH_HEAD, STRETCH, HANDS_ON_HIPS, LOOSEN_ARMS, CHECK_BELT }
 ## Highest drop (px) it walks off, and highest step (px) it hops up.
 @export var step_down: float = 72.0
 @export var step_up: float = 80.0
+## Highest drop (px) it jumps down while chasing someone not above it.
+@export var chase_step_down: float = 260.0
+## Highest wall (px) it jumps over while chasing (a full jump peaks about 165 px up).
+@export var chase_jump_height: float = 150.0
+## Fighters closer than this (px, at size 1) to another fighter after the same target
+## spread out: the one farther from the target steps away.
+@export var fighter_spacing: float = 44.0
 
 @export_group("Idle acts")
 ## Relative chances of what follows a pause.
@@ -76,6 +91,9 @@ enum Fidget { SCRATCH_HEAD, STRETCH, HANDS_ON_HIPS, LOOSEN_ARMS, CHECK_BELT }
 ## Dies as a physics ragdoll (PhysicsRagdoll, tuned by ragdoll_settings). Off: the older
 ## point-and-stick ragdoll (Ragdoll, set aside 2026-12-04; the code stays).
 @export var physics_ragdoll: bool = true
+## While it fights, its name, health bar and health stay shown (trial, 2026-12-07; off:
+## only after hits, as before).
+@export var bar_while_fighting: bool = true
 @export var ragdoll_settings: RagdollSettings = preload("res://resources/characters/ragdoll_settings.tres")
 ## A wall this close (px, at size 1) ahead or behind rules out toppling that way.
 @export var death_wall_distance: float = 90.0
@@ -128,6 +146,48 @@ var puppet_jump: bool = false  # one tick
 var puppet_hold_jump: bool = false
 var _crowd_timer: float = 0.0
 
+## The player (set by the spawner): who it watches for and fights.
+var player: Node2D
+## Attacks the player on sight (see NpcDefinition.hostile_chance); provoked ones become so.
+var hostile: bool = false
+var _target: Node2D = null
+var _sight_timer: float = 0.0
+## Noticed (seen, or called into a fight) and about to fight it in _notice_left s.
+var _notice_target: Node2D = null
+var _notice_left: float = 0.0
+var _lost_time: float = 0.0
+var _has_shield: bool = false
+var _want_share: float = 0.9
+var _want_timer: float = 0.0
+var _kite: float = 0.0
+var _kite_timer: float = 0.0
+var _attack_wait: float = 0.0
+var _hold_left: float = 0.0
+## Shield: watching a swing of the target's, whether it will block it, the delay before
+## raising the shield, and how long it stays up after.
+var _threat: bool = false
+var _will_block: bool = false
+var _block_delay: float = 0.0
+var _block_left: float = 0.0
+var _guard: bool = false
+## Couldn't go toward the target last tick (a ledge or wall in the way).
+var _stuck: bool = false
+var _jump_wait: float = 0.0
+## Reeling from a broken guard (s left).
+var _reel: float = 0.0
+## Its own run and walk pace (shares of the speeds) and the wobble's speed and phase.
+var _run_pace: float = 1.0
+var _walk_pace: float = 1.0
+var _pace_rate: float = 1.0
+var _pace_phase: float = 0.0
+## Seconds it still walks (doesn't run) after turning to fight (walk_first_chance).
+var _walk_first: float = 0.0
+## Seconds before it draws its weapons, after turning to fight (draw_delay_chance; 0: drawn).
+var _draw_delay: float = 0.0
+## Flanking: going round to the target's other side (+1: his right, -1: his left; 0: not).
+var _flank_side: float = 0.0
+var _flank_timer: float = 1.0
+
 
 ## Sets up this member after it's added to the tree: its look (a random head and outfit
 ## from [param def], its gear) and where it wanders. [param seed_value] seeds its choices.
@@ -168,6 +228,16 @@ func setup(def: NpcDefinition, home: float, seed_value: int) -> void:
 			var belt: GearDefinition = def.belts[_rng.randi_range(0, def.belts.size() - 1)]
 			if belt != null:
 				equipment.equip(belt)
+	_has_shield = def.shield != null and _rng.randf() < def.shield_chance
+	_run_pace = _rng.randf_range(def.run_pace.x, def.run_pace.y)
+	_walk_pace = _rng.randf_range(def.walk_pace.x, def.walk_pace.y)
+	_pace_rate = _rng.randf_range(0.5, 1.2)
+	_pace_phase = _rng.randf() * TAU
+	if _combat != null:
+		_combat.quick_prep_time = def.quick_prep_time
+		_combat.use_input = false
+		_combat.set_process_unhandled_input(false)
+		_combat.ignore_group = &"npcs"
 	_dir = 1 if _rng.randf() < 0.5 else -1
 	_look = _ahead(0.0)
 	_start(Act.IDLE)
@@ -198,6 +268,20 @@ func _read_intent() -> void:
 	wants_crouch = false
 	jump_pressed = false
 	jump_held = _hold_jump > 0.0
+	if hostile and _target == null and _act != Act.DEAD and _act != Act.HURT:
+		_sight_timer -= delta
+		if _sight_timer <= 0.0:
+			_sight_timer = 0.25
+			if _sees(player):
+				notice(player)
+	if _notice_target != null and _act != Act.DEAD:
+		_notice_left -= delta
+		if _notice_left <= 0.0:
+			var noticed: Node2D = _notice_target
+			_notice_target = null
+			if is_instance_valid(noticed) and _target == null:
+				aggro(noticed)
+				_alert(noticed, true)
 	match _act:
 		Act.DEAD:
 			_dead(delta)
@@ -235,6 +319,8 @@ func _read_intent() -> void:
 			_chat()
 		Act.HURT:
 			_hurt()
+		Act.FIGHT:
+			_fight(delta)
 
 
 # --- Acts ---------------------------------------------------------------------------
@@ -247,6 +333,29 @@ func take_hit(hit: MeleeHit) -> void:
 		return
 	if _act == Act.CHAT or _act == Act.LISTEN:
 		_end_chat()
+	if is_instance_valid(hit.attacker) and not hit.attacker.is_in_group(&"npcs"):
+		_provoked(hit.attacker)
+	if _draw_delay > 0.0 and _target != null:
+		_draw_weapons()  # hit while still empty-handed: no more waiting
+	if _block_hit(hit):
+		if hit.guard_broken:
+			# Shield knocked aside: staggered, no riposte; back to fighting after the shove.
+			_guard = false
+			_block_left = 0.0
+			_hold_left = 0.0
+			_attack_wait = maxf(_attack_wait, definition.guard_break_reel + 0.4)
+			_reel = definition.guard_break_reel
+			_start(Act.HURT)
+			_act_length = 0.6
+			rig.react_to_hit(hit.direction, 1.2, hit.point)  # a hard jolt on top of the block's
+		else:
+			_attack_wait = minf(_attack_wait, 0.15)  # a quick riposte
+		return
+	if _combat != null:
+		_combat.cancel_attack()
+		_combat.block_held = false
+	_hold_left = 0.0
+	_guard = false
 	var strength: float = clampf(hit.strength, 0.0, 1.0)
 	health = maxf(health - float(hit.damage), 0.0)
 	_update_blood()
@@ -269,6 +378,31 @@ func take_hit(hit: MeleeHit) -> void:
 		_die(hit)
 
 
+## Shoved from [param from] (global) by [param power] 0..1: a stomp landing (its strength,
+## less with distance) or a lunge running into it. Knocked away and up, staggered, no
+## damage. Shoved by the player, it starts a fight, as a blow would.
+func shoved_by(from: Vector2, power: float, stomper: Node2D = null) -> void:
+	if _act == Act.DEAD:
+		return
+	var p: float = clampf(power, 0.0, 1.0)
+	if _act == Act.CHAT or _act == Act.LISTEN:
+		_end_chat()
+	if is_instance_valid(stomper) and not stomper.is_in_group(&"npcs"):
+		_provoked(stomper)
+	if _combat != null:
+		_combat.cancel_attack()
+		_combat.block_held = false
+	_hold_left = 0.0
+	_guard = false
+	var side: float = signf(global_position.x - from.x)
+	if side == 0.0:
+		side = 1.0 if randf() < 0.5 else -1.0
+	_start(Act.HURT)
+	_act_length = lerpf(0.6, 1.3, p)
+	knock_back_by(side * lerpf(40.0, 240.0, p) / maxf(rig.size, 0.5), lerpf(0.35, 0.6, p), lerpf(0.2, 0.5, p), p)
+	rig.react_to_hit(Vector2(side, -0.4).normalized(), p, global_position + Vector2(0.0, -40.0))
+
+
 ## Bloodier the more health it has lost (see [member NpcDefinition.blood_tint]).
 func _update_blood() -> void:
 	if definition == null:
@@ -281,6 +415,10 @@ func _update_blood() -> void:
 ## lands (see [method _dead]).
 func _die(hit: MeleeHit) -> void:
 	_start(Act.DEAD)
+	_target = null
+	if _combat != null:
+		# Its arms go limp with the body; what it holds stays in its hands.
+		_combat.process_mode = Node.PROCESS_MODE_DISABLED
 	collision_layer = 0  # nothing can hit it any more
 	died.emit(self)
 	if physics_ragdoll:
@@ -358,11 +496,17 @@ func die_as_ragdoll(hit: RagdollHit) -> PhysicsRagdoll:
 		_start(Act.DEAD)
 		collision_layer = 0
 	set_physics_process(false)
+	# The body no longer moves: draw the rig where it is. Left at its last tick's start,
+	# _process would keep drawing the rig between there and here (a moving body killed
+	# mid-stride), and the whole corpse would shake each frame against the ragdoll.
+	_previous_position = global_position
 	var ragdoll := PhysicsRagdoll.new()
 	ragdoll.name = "PhysicsRagdoll"
 	add_child(ragdoll)
 	ragdoll.settled.connect(_on_ragdoll_settled)
-	ragdoll.start(rig, ragdoll_settings, z_index, hit)
+	ragdoll.start(rig, ragdoll_settings, _depth.get_depth(), hit)
+	# Its depth follows what it lies on, faded like the living (onto or off a mesa).
+	ragdoll.depth_changed.connect(_depth.set_depth)
 	_physics_ragdoll = ragdoll
 	return ragdoll
 
@@ -405,6 +549,13 @@ func _hurt() -> void:
 	if is_instance_valid(_attacker):
 		_look = _face_of(_attacker)
 		_dir = 1 if _look.x > global_position.x else -1
+	if not is_stunned() and _target != null and (_has_shield or _act_time >= minf(_act_length, 0.35)):
+		# Back into the fight; a shield bearer comes up behind its shield.
+		_start(Act.FIGHT)
+		if _has_shield and definition != null:
+			_guard = _rng.randf() < minf(definition.guard_chance + 0.25, 1.0)
+			_kite_timer = _rng.randf_range(definition.kite_step.x, definition.kite_step.y)
+		return
 	if not is_stunned() and _act_time >= _act_length:
 		var watching: Vector2 = _look
 		_start(Act.IDLE)
@@ -595,6 +746,365 @@ func _end_chat() -> void:
 			partner._start(Act.IDLE)
 	_partner = null
 	_start(Act.IDLE)
+
+
+# --- Fighting -----------------------------------------------------------------------
+
+func _guard_break_time() -> float:
+	return definition.guard_break_recover if definition != null else super._guard_break_time()
+
+
+## Who it is fighting (null: no one).
+func get_target() -> Node2D:
+	return _target if is_instance_valid(_target) else null
+
+
+## Will start fighting [param target] after its definition's aggro_delay (a moment to
+## react). Nothing if it is already fighting or about to.
+func notice(target: Node2D) -> void:
+	if _target != null or _notice_target != null or _act == Act.DEAD or definition == null:
+		return
+	_notice_target = target
+	_notice_left = _rng.randf_range(definition.aggro_delay.x, definition.aggro_delay.y)
+
+
+## Starts fighting [param target] (draws its weapon and shield). Nothing if it is dead,
+## has no weapon, or is already fighting.
+func aggro(target: Node2D) -> void:
+	if _act == Act.DEAD or target == null or definition == null or definition.weapon == null \
+			or _combat == null or _target != null:
+		return
+	_target = target
+	_notice_target = null
+	_lost_time = 0.0
+	_attack_wait = _rng.randf_range(0.3, 0.8)  # draws first
+	_walk_first = _rng.randf_range(definition.walk_first_time.x, definition.walk_first_time.y) 		if _rng.randf() < definition.walk_first_chance else 0.0
+	_want_timer = 0.0
+	if _act == Act.CHAT or _act == Act.LISTEN:
+		_end_chat()
+	# Sometimes it takes a moment before reaching for its weapons.
+	_draw_delay = _rng.randf_range(definition.draw_delay.x, definition.draw_delay.y) 		if _rng.randf() < definition.draw_delay_chance else 0.0
+	_attack_wait += _draw_delay
+	if _draw_delay <= 0.0:
+		_draw_weapons()
+	if _act != Act.HURT:
+		_start(Act.FIGHT)
+	if bar_while_fighting and _health_bar != null:
+		_health_bar.set_health(health, max_health)
+		_health_bar.set_pinned(true)
+	aggroed.emit(self, target)
+
+
+## Draws its weapon (and shield, if it has one), animated.
+func _draw_weapons() -> void:
+	_draw_delay = 0.0
+	_combat.draw(definition.weapon)
+	if _has_shield:
+		_combat.draw(definition.shield)
+
+
+## Hit by [param attacker] (not an NPC): it turns hostile and fights back, and so does every
+## NPC within its aggro range.
+func _provoked(attacker: Node2D) -> void:
+	hostile = true
+	aggro(attacker)
+	_alert(attacker, false)
+
+
+## Brings others into the fight against [param target]: its group mates ([param mates_only]),
+## or every NPC within its aggro range (they turn hostile).
+func _alert(target: Node2D, mates_only: bool) -> void:
+	var others: Array = mates if mates_only else get_tree().get_nodes_in_group(&"npcs")
+	var reach: float = definition.aggro_range if definition != null else 650.0
+	for other: Variant in others:
+		if not is_instance_valid(other) or other == self:
+			continue
+		var npc: NpcController = other as NpcController
+		if npc == null or npc._act == Act.DEAD or npc.process_mode == Node.PROCESS_MODE_DISABLED:
+			continue
+		if not mates_only and npc.global_position.distance_to(global_position) > reach:
+			continue
+		npc.hostile = npc.hostile or not mates_only
+		npc.notice(target)
+
+
+## Whether [param target] is within its aggro range (and not far above or below).
+func _sees(target: Node2D) -> bool:
+	if not is_instance_valid(target) or definition == null:
+		return false
+	var to: Vector2 = target.global_position - global_position
+	return absf(to.x) < definition.aggro_range and absf(to.y) < definition.aggro_range * 0.45
+
+
+## Stops fighting: puts its weapons away and wanders from where it is now.
+func _calm() -> void:
+	_target = null
+	_draw_delay = 0.0
+	if _health_bar != null:
+		_health_bar.set_pinned(false)
+	_hold_left = 0.0
+	if _combat != null:
+		_combat.cancel_attack()
+		_combat.block_held = false
+		_combat.stow(HandItem.Hand.MAIN)
+		_combat.stow(HandItem.Hand.OFF)
+	home_x = global_position.x
+	_limits = Vector2(-INF, INF)
+	_start(Act.IDLE)
+
+
+## One tick of a fight: watch, block, attack, and move (chase or kite).
+func _fight(delta: float) -> void:
+	var def: NpcDefinition = definition
+	if not is_instance_valid(_target):
+		_calm()
+		return
+	var target: Node2D = _target
+	var to: Vector2 = target.global_position - global_position
+	var dist: float = absf(to.x)
+	if dist > def.leash_range or absf(to.y) > def.leash_range * 0.5:
+		_lost_time += delta
+		if _lost_time >= def.give_up_time:
+			_calm()
+			return
+	else:
+		_lost_time = 0.0
+	_look = _face_of(target)
+	_dir = 1 if to.x > 0.0 else -1
+	if _draw_delay > 0.0:
+		_draw_delay -= delta
+		if _draw_delay <= 0.0 or dist < def.reach * 2.0:
+			_draw_weapons()
+	if is_stunned():
+		return
+	if _reel > 0.0:
+		# Reeling from a broken guard: staggers back, leaning back, shield down.
+		_reel -= delta
+		_combat.block_held = false
+		_guard = false
+		var left: float = clampf(_reel / maxf(def.guard_break_reel, 0.01), 0.0, 1.0)
+		rig.torso_offset = -0.32 * sin(left * PI * 0.5 + 0.3)
+		move_input = _clear_way(-float(_dir) * lerpf(0.4, 0.9, left), to.y)
+		if _reel <= 0.0:
+			rig.torso_offset = 0.0
+		return
+	var reach: float = def.reach * rig.size
+	_want_timer -= delta
+	if _want_timer <= 0.0:
+		_want_timer = _rng.randf_range(1.0, 2.5)
+		_want_share = _rng.randf_range(def.stand_off.x, def.stand_off.y)
+	var rank: int = _rank_near(target)
+	var too_close: float = def.min_distance * rig.size
+	var side: float = -float(_dir)  # which side of the target it is on
+	if _flank_side == 0.0:
+		_flank_timer -= delta
+		if _flank_timer <= 0.0:
+			_flank_timer = _rng.randf_range(def.flank_check.x, def.flank_check.y)
+			if rank > 0 and is_on_floor() and _side_count(target, -side) < rank 					and _rng.randf() < def.flank_chance:
+				_flank_side = -side
+				_guard = false
+	elif side == _flank_side and dist > too_close + 10.0:
+		_flank_side = 0.0  # made it round
+	if _flank_side != 0.0:
+		_flank(delta, to, dist, too_close)
+		return
+	var want: float = maxf(reach * _want_share, too_close + 10.0) + float(rank) * def.crowd_gap
+	var target_combat: PlayerCombat = target.get_node_or_null(^"Combat") as PlayerCombat
+	var armed: bool = _combat.get_held(HandItem.Hand.MAIN) == def.weapon
+	_update_block(delta, target, target_combat, dist, reach)
+	var blocking: bool = _block_left > 0.0  # guarding doesn't stop it attacking
+	# Attack: in reach, on the ground, first in line, not behind the shield.
+	_attack_wait -= delta
+	if _hold_left > 0.0:
+		_hold_left -= delta
+		_combat.attack_held = _hold_left > 0.0
+	elif armed and not blocking and not _combat.is_busy() and rank == 0 and _attack_wait <= 0.0 \
+			and dist <= reach * (1.3 if _stuck else 1.0) and absf(to.y) < 110.0 and is_on_floor():
+		var heavy_odds: float = def.heavy_chance
+		if target_combat != null and target_combat.is_blocking():
+			heavy_odds = def.heavy_vs_block_chance
+		elif target_combat != null and target_combat.is_charging():
+			heavy_odds = def.heavy_vs_windup_chance
+		var heavy: bool = _rng.randf() < heavy_odds
+		_guard = false
+		_combat.block_held = false
+		_combat.press_attack()
+		_combat.attack_held = true
+		_hold_left = _rng.randf_range(def.heavy_hold.x, def.heavy_hold.y) if heavy 			else _rng.randf_range(def.quick_hold.x, def.quick_hold.y)
+		_attack_wait = _rng.randf_range(def.attack_gap.x, def.attack_gap.y) + (def.heavy_extra_gap if heavy else 0.0)
+	# Move: run or walk to it, then kite around where it likes to stand.
+	var move: float = 0.0
+	var wobble: float = 1.0 + def.pace_wobble * sin(Time.get_ticks_msec() * 0.001 * _pace_rate + _pace_phase)
+	_walk_first = maxf(_walk_first - delta, 0.0)
+	if dist > def.run_distance and _walk_first > 0.0:
+		move = float(_dir) * minf(_walk_pace * wobble, 1.0)  # walks a while before running
+	elif dist > def.run_distance:
+		move = float(_dir) * minf(_run_pace * wobble, 1.0)
+		wants_run = true
+	elif dist > want + 40.0:
+		move = float(_dir) * minf(_walk_pace * wobble, 1.0)
+	else:
+		_kite_timer -= delta
+		if _kite_timer <= 0.0:
+			_kite_timer = _rng.randf_range(def.kite_step.x, def.kite_step.y)
+			var close: float = clampf((want - dist) / maxf(want, 1.0) * 2.0, 0.0, 1.0)
+			var back: float = 0.6 + def.kite_back_bias * close
+			var step_in: float = 0.7 * (1.0 - close) + (0.5 if dist > want else 0.0)
+			var roll: float = _rng.randf() * (back + step_in + 0.9)
+			_kite = -1.0 if roll < back else (1.0 if roll < back + step_in else 0.0)
+			_guard = _has_shield and dist < reach * def.guard_range and _rng.randf() < def.guard_chance
+		if _kite > 0.0 and dist < want * 0.85:
+			_kite = 0.0
+		move = _kite * float(_dir) * 0.85
+		if armed and rank == 0 and _attack_wait <= 0.0 and dist > reach * 0.9 and not _combat.is_busy():
+			move = float(_dir)  # ready to strike: closes in
+	if _combat.is_attacking() and not _combat.is_charging() and dist > too_close + 15.0:
+		move = float(_dir) * 0.35  # steps into the blow
+	if dist < too_close:
+		move = -float(_dir)  # backs off
+	elif not _combat.is_busy():
+		var spread: float = _spread_from(target)
+		if spread != 0.0:
+			move = spread * 0.8  # not standing on another fighter
+	move_input = _clear_way(move, to.y)
+	# Kept from going to it: jumps if it is up there (a ledge, a one-way mesa top).
+	_stuck = move * float(_dir) > 0.0 and move_input == 0.0
+	_jump_wait -= delta
+	if _stuck and to.y < -40.0 and is_on_floor() and not _combat.is_busy() and _jump_wait <= 0.0:
+		_jump_wait = 1.2  # not hopping on the spot against a wall too high to clear
+		jump_pressed = true
+		_hold_jump = 0.35
+		move_input = float(_dir)
+
+
+## Running round to the target's other side (see NpcDefinition.flank_chance): runs at him and
+## on past, hopping over him when close; gives up if the way is blocked.
+func _flank(delta: float, to: Vector2, dist: float, too_close: float) -> void:
+	_combat.block_held = false
+	_combat.attack_held = false
+	_hold_left = 0.0
+	var way: float = _flank_side  # world direction: toward the side it is going to
+	var crossing: bool = signf(-to.x) != _flank_side  # still on the old side
+	wants_run = crossing and dist > too_close
+	move_input = _clear_way(way, to.y)
+	if move_input == 0.0:
+		_flank_side = 0.0
+		return
+	_jump_wait -= delta
+	if crossing and dist < too_close + 30.0 and is_on_floor() and _jump_wait <= 0.0:
+		_jump_wait = 1.0
+		jump_pressed = true
+		_hold_jump = 0.3
+
+
+## How many living fighters after [param target] stand on its [param side] (+1 right, -1 left).
+func _side_count(target: Node2D, side: float) -> int:
+	var count: int = 0
+	for other: Node in get_tree().get_nodes_in_group(&"npcs"):
+		var npc: NpcController = other as NpcController
+		if npc == null or npc == self or npc._target != target or npc._act == Act.DEAD:
+			continue
+		var theirs: float = npc.global_position.x - target.global_position.x
+		if signf(theirs) == side and absf(npc.global_position.y - global_position.y) < 60.0:
+			count += 1
+	return count
+
+
+## How many fighters stand between it and [param target] (same side, nearer, about the
+## same height): it hangs back behind them.
+func _rank_near(target: Node2D) -> int:
+	var mine: float = global_position.x - target.global_position.x
+	var rank: int = 0
+	for other: Node in get_tree().get_nodes_in_group(&"npcs"):
+		var npc: NpcController = other as NpcController
+		if npc == null or npc == self or npc._target != target or npc._act == Act.DEAD:
+			continue
+		var theirs: float = npc.global_position.x - target.global_position.x
+		if signf(theirs) == signf(mine) and absf(theirs) < absf(mine) \
+				and absf(npc.global_position.y - global_position.y) < 60.0:
+			rank += 1
+	return rank
+
+
+## Shield up against the target's swings: it notices each swing aimed its way (in his
+## reach, facing it), decides whether to block it (block_chance), raises the shield after
+## its reaction time, and lowers it block_linger s after the swing.
+func _update_block(delta: float, target: Node2D, target_combat: PlayerCombat, dist: float,
+		reach: float) -> void:
+	if not _has_shield or target_combat == null or _combat.get_held(HandItem.Hand.OFF) == null:
+		_combat.block_held = false
+		return
+	var target_rig: HumanoidRig = target.get(&"rig") as HumanoidRig
+	var facing_me: bool = target_rig == null \
+		or float(target_rig.facing) * (global_position.x - target.global_position.x) > 0.0
+	var threat: bool = target_combat.is_attacking() and facing_me and dist < reach * 1.4 + 80.0
+	if threat and not _threat:
+		_will_block = _rng.randf() < definition.block_chance
+		_block_delay = _rng.randf_range(definition.block_reaction.x, definition.block_reaction.y)
+	_threat = threat
+	if threat:
+		_block_delay -= delta
+		if _will_block and _block_delay <= 0.0:
+			_block_left = definition.block_linger
+	else:
+		_block_left -= delta
+	# Not while swinging itself.
+	_combat.block_held = (_block_left > 0.0 or _guard) and not _combat.is_busy()
+
+
+## [param move] (-1..1) if it can go that way: hops up a step, stops at a wall it can't
+## hop or a drop too deep (deeper drops are fine while chasing someone below).
+func _clear_way(move: float, target_dy: float) -> float:
+	if move == 0.0 or not is_on_floor():
+		return move
+	var way: int = 1 if move > 0.0 else -1
+	var toward: bool = way * _dir > 0
+	if is_on_wall() and get_wall_normal().x * way < 0.0:
+		if _can_clear(way, step_up):
+			jump_pressed = true
+			_hold_jump = 0.35
+			return move
+		if toward and _can_clear(way, chase_jump_height):
+			jump_pressed = true  # a full jump over a taller wall
+			_hold_jump = 0.6
+			return move
+		return 0.0
+	var drop: float = chase_step_down if target_dy > -40.0 and toward else step_down
+	var at: Vector2 = global_position + Vector2(way * 30.0, 0.0)
+	var query := PhysicsRayQueryParameters2D.create(at + Vector2(0.0, -20.0), at + Vector2(0.0, drop),
+		collision_mask, [get_rid()])
+	query.hit_from_inside = true
+	if get_world_2d().direct_space_state.intersect_ray(query).is_empty():
+		return 0.0
+	return move
+
+
+## Room to get over a wall [param height] px high going [param way]: nothing overhead,
+## and clear ahead once raised.
+func _can_clear(way: int, height: float) -> bool:
+	if test_move(global_transform, Vector2(0.0, -height)):
+		return false
+	return not test_move(global_transform.translated(Vector2(0.0, -height)), Vector2(way * 30.0, 0.0))
+
+
+## Another fighter after [param target] standing on it (within fighter_spacing, same
+## height) and nearer the target (or as near, and older): the way to step to spread out
+## (-1, 1), else 0.
+func _spread_from(target: Node2D) -> float:
+	var mine: float = absf(global_position.x - target.global_position.x)
+	var spacing: float = fighter_spacing * rig.size
+	for other: Node in get_tree().get_nodes_in_group(&"npcs"):
+		var npc: NpcController = other as NpcController
+		if npc == null or npc == self or npc._target != target or npc._act == Act.DEAD:
+			continue
+		var dx: float = global_position.x - npc.global_position.x
+		if absf(dx) >= spacing or absf(npc.global_position.y - global_position.y) > 40.0:
+			continue
+		var theirs: float = absf(npc.global_position.x - target.global_position.x)
+		if theirs < mine - 1.0 or (absf(theirs - mine) <= 1.0 and npc.get_instance_id() < get_instance_id()):
+			# It is the one to move: back from the target (away from the other).
+			return signf(global_position.x - target.global_position.x) if absf(dx) < 1.0 				else signf(dx)
+	return 0.0
 
 
 # --- Helpers ------------------------------------------------------------------------

@@ -65,6 +65,88 @@ func health_for(body_size: float, roll: float) -> float:
 	return roundf(lerpf(health_range.x, maxf(health_range.y, health_range.x), t))
 
 
+@export_group("Fighting")
+## Chance (0..1) a group is hostile: its members attack the player once he comes within
+## aggro_range. The others fight only once provoked: when he hits one of them, or any NPC
+## within their aggro_range (then they stay hostile).
+@export_range(0.0, 1.0) var hostile_chance: float = 0.0
+## Drawn when it starts fighting (none: it doesn't fight back).
+@export var weapon: MeleeWeapon
+## Carried by shield_chance (0..1) of the members, raised to block the player's swings.
+@export var shield: Shield
+@export_range(0.0, 1.0) var shield_chance: float = 0.0
+## Distance (px) within which it notices the player (hostile) or a fight (any).
+@export var aggro_range: float = 650.0
+## Seconds (min/max, random each time) between noticing the player, or being called into a
+## fight by another NPC, and turning to fight. Being hit is answered at once.
+@export var aggro_delay: Vector2 = Vector2(0.15, 0.9)
+## The fight is given up once the player has been farther than this (px) for give_up_time (s):
+## he can outrun it (it stays hostile, and takes up the fight again once he comes back within
+## aggro_range). Keep it above aggro_range, so it doesn't turn straight back.
+@export var leash_range: float = 850.0
+@export var give_up_time: float = 1.5
+## Distance (px between feet, at size 1) from which it swings. Measured: the test sword
+## lands on a target up to ~125 px away.
+@export var reach: float = 105.0
+## Farther than this (px) from the player it runs to him; nearer, it walks.
+@export var run_distance: float = 380.0
+## Each member's own pace (share of run / walk speed, min/max, picked once), wobbling by
+## up to ±pace_wobble (share) every few seconds, so a group doesn't move in lockstep.
+@export var run_pace: Vector2 = Vector2(0.8, 1.0)
+@export var walk_pace: Vector2 = Vector2(0.75, 1.0)
+@export_range(0.0, 0.5) var pace_wobble: float = 0.12
+## On turning to fight, the chance it walks toward the player for a while (walk_first_time
+## s, min/max) before breaking into a run, instead of running at once.
+@export_range(0.0, 1.0) var walk_first_chance: float = 0.5
+@export var walk_first_time: Vector2 = Vector2(0.6, 1.8)
+## On turning to fight, the chance it waits draw_delay s (min/max) before drawing its
+## weapons (it draws at once if the player comes within twice its reach, or hits it).
+@export_range(0.0, 1.0) var draw_delay_chance: float = 0.5
+@export var draw_delay: Vector2 = Vector2(0.4, 1.5)
+## Never closer than this (px between feet, at size 1): it backs off (bodies don't collide).
+@export var min_distance: float = 72.0
+## Where it likes to stand, as a share of reach (min, max; picked now and then).
+@export var stand_off: Vector2 = Vector2(0.75, 1.05)
+## Extra distance (px) for each fighter between it and the player (they queue up).
+@export var crowd_gap: float = 70.0
+## Flanking: waiting in line behind another fighter, it checks every flank_check s (min,
+## max) whether fewer fighters stand on the player's other side; if so, with flank_chance
+## it runs past him (hopping over him) to that side.
+@export_range(0.0, 1.0) var flank_chance: float = 0.5
+@export var flank_check: Vector2 = Vector2(0.8, 1.8)
+## Kiting: how long (s) each little step back, step in or pause lasts (min, max), and how
+## much more it steps back the closer the player is than it likes.
+@export var kite_step: Vector2 = Vector2(0.18, 0.5)
+@export var kite_back_bias: float = 2.5
+## Pause (s, min/max) between its attacks; a heavy one adds heavy_extra_gap.
+@export var attack_gap: Vector2 = Vector2(0.75, 1.6)
+@export var heavy_extra_gap: float = 0.35
+## Chance an attack is heavy (wound up); more against a blocking player, less when he is
+## winding up himself (a quick blow beats him to it).
+@export_range(0.0, 1.0) var heavy_chance: float = 0.35
+@export_range(0.0, 1.0) var heavy_vs_block_chance: float = 0.75
+@export_range(0.0, 1.0) var heavy_vs_windup_chance: float = 0.1
+## How long (s, min/max) it winds up a heavy blow.
+@export var heavy_hold: Vector2 = Vector2(0.3, 0.55)
+## A quick blow is telegraphed: attack held this long (s, min/max; under the weapon's
+## hold_threshold, so it stays quick) raises the sword a little first, then it cocks it
+## back over quick_prep_time (s; the player's is 0.06) before swinging.
+@export var quick_hold: Vector2 = Vector2(0.09, 0.15)
+@export var quick_prep_time: float = 0.11
+## With a shield: chance it tries to block each swing the player starts at it, its
+## reaction time (s, min/max), and how long (s) it keeps the shield up after the swing.
+@export_range(0.0, 1.0) var block_chance: float = 0.7
+@export var block_reaction: Vector2 = Vector2(0.06, 0.2)
+@export var block_linger: float = 0.3
+## With a shield, near the player (within guard_range × reach): chance each kite step is
+## spent behind the raised shield (guarding), dropped when it attacks.
+@export_range(0.0, 1.0) var guard_chance: float = 0.55
+@export var guard_range: float = 1.8
+## A heavy blow that breaks its guard: the shield stays down this long (s), and it reels
+## back (backing off, leaning back) for guard_break_reel s once the shove is over.
+@export var guard_break_recover: float = 2.0
+@export var guard_break_reel: float = 0.7
+
 @export_group("Groups")
 ## Members per group, inclusive.
 @export var min_group_size: int = 1

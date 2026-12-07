@@ -1,30 +1,67 @@
-[gd_resource type="Resource" script_class="PickupDefinition" load_steps=15 format=3]
+[gd_resource type="Resource" script_class="PickupDefinition" load_steps=15 format=3 uid="uid://diniib2kj40i"]
 
-[ext_resource type="Script" path="res://scripts/pickups/pickup_definition.gd" id="1"]
-[ext_resource type="Texture2D" path="res://assets/pickups/coin_spin_0.png" id="f0"]
-[ext_resource type="Texture2D" path="res://assets/pickups/coin_spin_1.png" id="f1"]
-[ext_resource type="Texture2D" path="res://assets/pickups/coin_spin_2.png" id="f2"]
-[ext_resource type="Texture2D" path="res://assets/pickups/coin_spin_3.png" id="f3"]
-[ext_resource type="Texture2D" path="res://assets/pickups/coin_spin_4.png" id="f4"]
-[ext_resource type="Texture2D" path="res://assets/pickups/coin_spin_5.png" id="f5"]
-[ext_resource type="Texture2D" path="res://assets/pickups/coin_spin_6.png" id="f6"]
-[ext_resource type="Texture2D" path="res://assets/pickups/coin_spin_7.png" id="f7"]
-[ext_resource type="Texture2D" path="res://assets/pickups/spark_large.png" id="s0"]
-[ext_resource type="Texture2D" path="res://assets/pickups/spark_small.png" id="s1"]
-[ext_resource type="Texture2D" path="res://assets/effects/bullet_impact.png" id="c0"]
-[ext_resource type="Texture2D" path="res://assets/effects/particle_spark_small.png" id="c1"]
-[ext_resource type="AudioStream" path="res://assets/audio/pickups/484344__inspectorj__bike-bell-ding-single-01-01.wav" id="a0"]
+[ext_resource type="Script" uid="uid://br5866tssvnb4" path="res://scripts/pickups/pickup_definition.gd" id="1"]
+[ext_resource type="AudioStream" uid="uid://bheiowli5h3cb" path="res://assets/audio/pickups/484344__inspectorj__bike-bell-ding-single-01-01.wav" id="a0"]
+[ext_resource type="Texture2D" uid="uid://dug4odnxlfmp7" path="res://assets/effects/bullet_impact.png" id="c0"]
+[ext_resource type="Texture2D" uid="uid://bikjet7yes8g2" path="res://assets/effects/particle_spark_small.png" id="c1"]
+[ext_resource type="Texture2D" uid="uid://bwqnk7sgmr7qn" path="res://assets/pickups/coin_spin_0.png" id="f0"]
+[ext_resource type="Texture2D" uid="uid://dicceqqitcr6a" path="res://assets/pickups/coin_spin_1.png" id="f1"]
+[ext_resource type="Texture2D" uid="uid://cb8xsycipw3nb" path="res://assets/pickups/coin_spin_2.png" id="f2"]
+[ext_resource type="Texture2D" uid="uid://ds7urh6vvlq8g" path="res://assets/pickups/coin_spin_3.png" id="f3"]
+[ext_resource type="Texture2D" uid="uid://cvm7dtn0dg85c" path="res://assets/pickups/coin_spin_4.png" id="f4"]
+[ext_resource type="Texture2D" uid="uid://cfmcvrngdllek" path="res://assets/pickups/coin_spin_5.png" id="f5"]
+[ext_resource type="Texture2D" uid="uid://cwo6lxjnwf5ss" path="res://assets/pickups/coin_spin_6.png" id="f6"]
+[ext_resource type="Texture2D" uid="uid://c8a7bvu36fxnt" path="res://assets/pickups/coin_spin_7.png" id="f7"]
+[ext_resource type="Texture2D" uid="uid://c3simmleblvgp" path="res://assets/pickups/spark_large.png" id="s0"]
+[ext_resource type="Texture2D" uid="uid://db0x48wgh88ra" path="res://assets/pickups/spark_small.png" id="s1"]
 
 [resource]
 script = ExtResource("1")
 id = &"gold"
 display_name = "Gold"
-amount = 1
+amount = 5
 popup_text = ""
+popup_color = Color(1, 0.86, 0.45, 1)
 frames = Array[Texture2D]([ExtResource("f0"), ExtResource("f1"), ExtResource("f2"), ExtResource("f3"), ExtResource("f4"), ExtResource("f5"), ExtResource("f6"), ExtResource("f7")])
 frames_per_second = 10.0
+scale = 1.0
+rest_height = 14.0
+glow_color = Color(1, 0.8, 0.32, 0.5)
+glow_radius = 26.0
+glow_pulse = 0.35
+glow_pulse_speed = 2.2
+light_color = Color(1, 0.76, 0.32, 1)
+light_energy = 0.7
+light_radius = 80.0
+shimmer_interval = Vector2(1.5, 6)
+shimmer_time = 0.35
+shimmer_strength = 0.9
 spark_textures = Array[Texture2D]([ExtResource("s0"), ExtResource("s1")])
+spark_interval = Vector2(1, 4.5)
+spark_time = 0.45
+spark_scale = Vector2(0.35, 0.7)
 collect_flash = ExtResource("c0")
+collect_flash_scale = 0.7
+collect_flash_time = 0.2
+collect_flash_spin = Vector2(4, 9)
+collect_glow_color = Color(1, 0.78, 0.3, 0.75)
+collect_glow_radius = 70.0
+collect_glow_time = 0.3
+collect_light_energy = 1.4
+collect_light_radius = 170.0
 collect_spark = ExtResource("c1")
+collect_sparks = 6
+collect_spark_speed = Vector2(50, 140)
+collect_spark_time = Vector2(0.35, 0.6)
+collect_spark_scale = Vector2(0.9, 1.5)
+collect_spark_gravity = 650.0
 collect_sound = ExtResource("a0")
+collect_volume_db = -6.0
 land_sound = ExtResource("a0")
+land_volume_db = -24.0
+land_min_speed = 120.0
+sound_pitch = Vector2(0.96, 1.04)
+bounce_interval = Vector2(1.2, 5)
+bounce_speed = Vector2(110, 260)
+bounce_gravity = 1100.0
+bounce_rebound = 0.35

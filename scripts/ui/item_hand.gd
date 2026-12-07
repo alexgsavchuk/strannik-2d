@@ -17,7 +17,11 @@ extends Control
 ##   A single click does nothing, so rows never shift under a double click. Right click
 ##   does nothing there. Nothing can be dropped into the loot.
 ## - Double click equips a backpack item (swapping out what was worn) or unequips a worn
-##   one into the first empty backpack slot.
+##   one into the first empty backpack slot. Weapons and shields (a hand item) go on the
+##   first empty quick belt slot instead; double click on the belt puts one in the backpack.
+## - The quick belt holds single items with a hand item, like an equipment slot: they move
+##   between its slots and to and from the backpack (or straight from the loot). Put on the
+##   belt from elsewhere (a drop or a double click), it is drawn into the hand at once.
 ## - Letting go away from any slot, clicking a panel or the world, Esc, or closing a
 ##   panel puts the stack back where it came from.
 
@@ -97,7 +101,7 @@ func on_pressed(slot: ItemSlot, event: InputEventMouseButton) -> void:
 		return
 	if event.button_index == MOUSE_BUTTON_RIGHT:
 		# Right-click takes one from the backpack or equipment, never from a loot list.
-		if ref.kind != ItemSlot.Kind.LOOT:
+		if ref.kind != ItemSlot.Kind.LOOT and ref.kind != ItemSlot.Kind.QUICK:
 			_take_one(ref)
 		return
 	if event.button_index != MOUSE_BUTTON_LEFT:
@@ -190,6 +194,8 @@ func _drop_or_cancel(ref: Dictionary) -> void:
 	var placed: bool = held == null or held.item != before.item or held.count < before.count
 	if placed and not _same(ref, _origin):
 		item_moved.emit(_origin.kind, ref.kind)
+		if ref.kind == ItemSlot.Kind.QUICK and _origin.kind != ItemSlot.Kind.QUICK:
+			inventory.draw_quick(ref.index)
 
 
 ## Moves the held stack into the backpack; what doesn't fit goes back to the loot.
@@ -214,7 +220,22 @@ func _toggle_worn(ref: Dictionary) -> void:
 			inventory.backpack.set_stack(free, ItemStack.new(stack.item, 1))
 			item_moved.emit(ItemSlot.Kind.EQUIPMENT, ItemSlot.Kind.BACKPACK)
 		return
+	if ref.kind == ItemSlot.Kind.QUICK:
+		var spare: int = inventory.backpack.first_empty()
+		if spare >= 0:
+			inventory.set_quick(ref.index, null)
+			inventory.backpack.set_stack(spare, ItemStack.new(stack.item, 1))
+			item_moved.emit(ItemSlot.Kind.QUICK, ItemSlot.Kind.BACKPACK)
+		return
 	if ref.kind != ItemSlot.Kind.BACKPACK:
+		return
+	if PlayerInventory.fits_belt(stack.item):
+		var belt: int = inventory.first_empty_quick()
+		if belt >= 0 and stack.count == 1:
+			inventory.backpack.set_stack(ref.index, null)
+			inventory.set_quick(belt, stack.item)
+			item_moved.emit(ItemSlot.Kind.BACKPACK, ItemSlot.Kind.QUICK)
+			inventory.draw_quick(belt)
 		return
 	var slots: Array = stack.item.get_equip_slots()
 	if slots.is_empty() or stack.count != 1:
@@ -252,7 +273,7 @@ func _same(a: Dictionary, b: Dictionary) -> bool:
 
 
 func _loot() -> Inventory:
-	return loot_panel.get_contents() if loot_panel != null and loot_panel.visible else null
+	return loot_panel.get_contents() if loot_panel != null and loot_panel.is_open() else null
 
 
 func _container(ref: Dictionary) -> Inventory:
@@ -265,6 +286,9 @@ func _container(ref: Dictionary) -> Inventory:
 
 
 func _stack_at(ref: Dictionary) -> ItemStack:
+	if ref.kind == ItemSlot.Kind.QUICK:
+		var tool: ItemDefinition = inventory.get_quick(ref.index)
+		return ItemStack.new(tool, 1) if tool != null else null
 	if ref.kind == ItemSlot.Kind.EQUIPMENT:
 		var item: ItemDefinition = inventory.get_worn(ref.slot)
 		return ItemStack.new(item, 1) if item != null else null
@@ -281,6 +305,8 @@ func _pick(ref: Dictionary, amount: int) -> bool:
 	if ref.kind == ItemSlot.Kind.EQUIPMENT:
 		if not inventory.set_worn(ref.slot, null):
 			return false  # e.g. the bag
+	elif ref.kind == ItemSlot.Kind.QUICK:
+		inventory.set_quick(ref.index, null)
 	else:
 		var container: Inventory = _container(ref)
 		var rest: int = stack.count - amount
@@ -296,6 +322,12 @@ func _pick(ref: Dictionary, amount: int) -> bool:
 
 ## Puts [param stack] into [param ref]; returns what's left in the hand (null: none).
 func _put(ref: Dictionary, stack: ItemStack) -> ItemStack:
+	if ref.kind == ItemSlot.Kind.QUICK:
+		if stack.count != 1 or not PlayerInventory.fits_belt(stack.item):
+			return stack
+		var was: ItemDefinition = inventory.get_quick(ref.index)
+		inventory.set_quick(ref.index, stack.item)
+		return ItemStack.new(was, 1) if was != null else null
 	if ref.kind == ItemSlot.Kind.EQUIPMENT:
 		if stack.count != 1 or not inventory.fits(stack.item, ref.slot):
 			return stack

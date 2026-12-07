@@ -22,7 +22,7 @@ _Ported from the 3D project (`strannik-2`) on 2026-12-01 and adapted for 2D. The
 
 Hovering the cursor over a nearby interactable (or standing next to it) highlights it and shows its name as a tooltip above it. For now (decided 2026-12-02) hovering within reach brightens it slightly and the cursor turns into a hand; the white outline and standing-next-to-it highlight are not built yet. Corpses can be inspected the same way.
 
-**Interact key** (decided 2026-12-03): F acts on the hovered interactable. For now that opens its loot window (see `progression.md`, Loot & items). Clicking a hovered interactable does the same, instead of swinging (decided 2026-12-03), except while fighting (mid-swing, or within 1.5 s of the last swing), when a click swings (decided 2026-12-04). Crates are lootable; each item in a crate's loot table has its own chance. The thing being looted stays highlighted while its loot window is open, and once emptied its tooltip adds "(Empty)".
+**Interact key** (decided 2026-12-03): F acts on the hovered interactable. For now that opens its loot window (see `progression.md`, Loot & items). Clicking a hovered interactable does the same, instead of swinging (decided 2026-12-03), except while fighting, when a click swings (decided 2026-12-04). Fighting means mid-swing, or within 0.6 s of landing a hit (decided 2026-12-07; it was 1.5 s after any swing, which kept looting blocked while clicking). The reach for looting is shorter than before (decided 2026-12-07). A loot window draws itself out from the looted thing: a dotted line reaches out to where the window goes, then the window grows out of its end; closing plays it backwards (decided 2026-12-07). Crates are lootable; each item in a crate's loot table has its own chance. The thing being looted stays highlighted while its loot window is open, and once emptied its tooltip adds "(Empty)".
 
 ## 4. Input (decided)
 
@@ -32,14 +32,14 @@ Mouse and keyboard first; controller support later. All input goes through input
 
 - **Guns** — core of the bullet-storm combat; mix of traditional and early-industrial firearms.
 - **Melee** — a real part of combat, not just a backup (blades, axes, etc.).
-- **Shield** — held in the off (left) hand and raised toward the cursor to block (decided 2026-12-02). **TBD:** whether it deflects projectiles.
+- **Shield** — held in the off (left) hand and raised toward the cursor to block (decided 2026-12-02). A raised shield stops blows from the front, for the player and enemies alike; a heavy blow breaks the block: no damage, but the shield is knocked down for a moment and the blocker is pushed back (decided 2026-12-07). A blow on a shield plays a shield impact sound instead of dealing damage, both ways (decided 2026-12-07). **TBD:** whether it deflects projectiles.
 - **Folk magic** — god-granted abilities tied to the faction/favor system (`factions.md`).
 - **Jetpack** — limited fuel; for horizontal and vertical traversal and in combat.
 
-**Quick belt** (decided 2026-12-02, replaces "1 = sword, 2 = pistol, one weapon in hand at a time"): the number keys 1–0 are a quick belt whose contents the player chooses (weapons, shields, later guns). Pressing a slot draws its item; pressing it again puts it away. A one-handed weapon goes in the right hand and a shield in the left, and both can be out at once. For the prototype, 1 is a sword and 2 a shield.
+**Quick belt** (decided 2026-12-02, replaces "1 = sword, 2 = pistol, one weapon in hand at a time"): the number keys 1–0 are a quick belt whose contents the player chooses (weapons, shields, later guns). Pressing a slot draws its item; pressing it again puts it away. A one-handed weapon goes in the right hand and a shield in the left, and both can be out at once. **Quick bar** (decided 2026-12-07): four belt slots, numbered 1–4, always shown at the bottom middle of the screen; an item in hand is framed. Only weapons and shields go on the belt. Items move between belt slots and to and from the backpack like any slot; double-clicking a belt item puts it in the backpack, and double-clicking a weapon or shield in the backpack puts it on the first free belt slot. Putting an item on the belt draws it into the hand at once (the usual draw animation). The player starts with an Iron Sword and a Buckler in the backpack and an empty belt.
 - **Drawing** (decided 2026-12-02): items come out of and go back into the backpack, with a reach-over-the-shoulder animation.
 - **Melee aim** (decided 2026-12-02): swings aim toward the cursor; blocking raises the shield toward it.
-- **Melee attacks** (decided 2026-12-02): a left click is a quick swing; holding left winds up a heavy swing, released on letting go. Holding right blocks with a shield; without a shield it does nothing (the sword-only parry was removed 2026-12-02). The player can't run while blocking or winding up. A carried sword keeps the arm from swinging much when moving.
+- **Melee attacks** (decided 2026-12-02): a left click is a quick swing; holding left winds up a heavy swing, released on letting go. Holding right blocks with a shield; without a shield it does nothing (the sword-only parry was removed 2026-12-02). The player can't run while blocking or winding up. Getting hit breaks off a wind-up (decided 2026-12-07). A carried sword keeps the arm from swinging much when moving.
 
 **TBD:** Whether melee and guns can be used without swapping (e.g. a quick melee key); what a gun + melee + shield loadout looks like on the controls; jetpack flavor (e.g. steam/diesel early-industrial tech fits the setting), fuel refill rules, upgrades.
 
@@ -49,11 +49,15 @@ Movement and traversal are a core part of play, not just getting from fight to f
 
 **One-way platforms** (decided 2026-12-01): they exist, as mesas behind the ground.
 
-**Walk and run** (decided 2026-12-02): walking is the default; holding Shift runs. A jump reaches about 2.5 tiles (two-row cliffs are jumpable, matching the generator's limit); releasing jump early gives a short hop. The widest generated gaps need a running jump.
+**Walk and run** (decided 2026-12-02): walking is the default; holding Shift runs. The player moves a bit faster than enemies (decided 2026-12-07), so he can outrun them when he runs facing away. A jump reaches about 2.5 tiles (two-row cliffs are jumpable, matching the generator's limit); releasing jump early gives a short hop. The widest generated gaps need a running jump.
 
 **Crouch** (decided 2026-12-02): holding S crouches. The character moves slower and is shorter while crouched (so it can later duck under fire), and can't stand up under a solid ceiling.
 
-**TBD:** Rest of the move set (double jump, wall jump, ledge grab, climbing, slide, dodge roll?); how the jetpack fits with jumping; ladders; fall damage; how platforming challenges appear in a semi-random world (handcrafted set pieces vs. generated terrain).
+**Stomp** (decided 2026-12-07): in the air (also while knocked about), S drives the player straight down. The landing raises a dust cloud and dirt that grow with the fall, makes a louder thud than a normal landing, pops the camera like a heavy hit, and shoves nearby enemies away (harder the stronger the stomp and the closer they are; they may grunt). No damage; it turns them hostile like a blow. Starting a stomp plays the jump sound.
+
+**Dodge** (decided 2026-12-07): double-tapping A or D makes a short, low sideways hop that way, forward or backward (the player keeps facing the cursor), with a short cooldown. Hopping into an enemy shoves it back a little (no damage) and stops the dodge.
+
+**TBD:** Rest of the move set (double jump, wall jump, ledge grab, climbing, slide); how the jetpack fits with jumping; ladders; fall damage; how platforming challenges appear in a semi-random world (handcrafted set pieces vs. generated terrain).
 
 ## 7. Combat feel (decided: intense, impactful, visceral)
 
@@ -64,13 +68,15 @@ Every shot and hit should feel heavy and consequential.
 - Damaged enemies flash white and show a red floating damage number; damage varies a little per hit.
 - Bullets kick up debris and dust from what they hit; guns leave lingering muzzle smoke and eject casings.
 - Killed enemies ragdoll at once (no death animation), thrown along the killing hit; heavier weapons throw harder. Any resting pose is fine as long as it looks natural (decided 2026-12-04).
-- Characters kick up dust when they walk and run. Hits on enemies raise a dust cloud, and bodies kick up dust when they hit a wall or the ground (decided 2026-12-05).
-- **Sounds** (decided 2026-12-05): each sword swing plays a swing sound, varied slightly in pitch and volume; each hit on an enemy plays a splat, and half the time the enemy grunts (one grunt at a time). Jumping, landing, and bodies slamming into the ground or a wall (knocked back, ragdolling) have their own sounds (decided 2026-12-06). Combat music starts at a random point when a fight starts and fades back into the day/night music 3 s after it ends, over about 5 s (`world.md`).
+- Characters kick up dust when they walk and run. Hits on enemies raise a dust cloud, and bodies kick up dust when they hit a wall or the ground (decided 2026-12-05). Little bits of earth (the gib sprites in the ground's colour) also fly up from footsteps, landings, bodies hitting the ground and stomps (decided 2026-12-07).
+- Dead enemies drop what they held: the sword and shield fall, bounce with dust and fade right after the first bounce (decided 2026-12-07). Bodies thrown onto or off a mesa take its depth like the living (decided 2026-12-07).
+- **Sounds** (decided 2026-12-05): each sword swing plays a swing sound, varied slightly in pitch and volume; each hit on an enemy plays a splat, and half the time the enemy grunts (one grunt at a time). Jumping, landing, and bodies slamming into the ground or a wall (knocked back, ragdolling) have their own sounds (decided 2026-12-06). Combat music starts at a random point when a fight starts (including when enemies turn on the player, and it stays on while they are after him; decided 2026-12-07) and fades back into the day/night music 3 s after it ends, over about 5 s (`world.md`).
 - **Melee hits (decided 2026-12-04):** an impact burst at the blade (orange glow, one impact flash, fast streaks, a few small white falling sparks); the target flashes white, is knocked back by the swing's strength, and its body recoils and sways (flinch).
 
 **Gore (decided):** plenty of gibs, blood and gore.
 - Hits spray blood that splats onto the ground, walls and nearby surfaces and stays there for a while, and onto the body itself.
-- **Blood (decided 2026-12-05):** a blow sprays blood drops and flashes a splat over the wound. Most of the blood (about 70/30) sprays back toward the attacker, in a short, high arc of mostly larger drops; it also splashes onto the scenery behind the fight. Stains soak into the surface they land on (its texture shows through) and never show past its edge (decided 2026-12-06). Stains on the ground and walls dry darker and fade after a couple of minutes. A faint red haze gathers over heavy fighting and lingers a while. Enemies grow redder and bloodier the more health they lose. The player, his gear and his weapons get bloodier the more he fights, and it slowly fades once he's been out of combat a while.
+- **Blood (decided 2026-12-05):** a blow sprays blood drops and flashes a splat over the wound. Most of the blood (about 70/30) sprays back toward the attacker, in a short, high arc of mostly larger drops; it also splashes onto the scenery behind the fight. Stains soak into the surface they land on (its texture shows through) and never show past its edge (decided 2026-12-06). Stains on the ground and walls dry darker and fade after a couple of minutes. A faint red haze gathers over heavy fighting and lingers a while. Enemies grow redder and bloodier the more health they lose. The player, his gear and his weapons get bloodier the more he fights (much more from blows he takes; decided 2026-12-07), and it slowly fades once he's been out of combat a while. A blow sometimes throws one or two extra, smaller splats (decided 2026-12-07).
+- **Screen blood** (decided 2026-12-07): when the player is hit, a dark blood overlay flashes over the screen. **Bloodlust:** the longer he fights and the more blows he lands, the more a red bloodlust overlay with blood spots builds over the screen; it lingers a little after the fight, then fades.
 - Hits and deaths throw gibs that bounce and lie around.
 - **Dismemberment:** limbs can be severed (natural with limb-based characters; see `characters.md`). **TBD:** which hits sever which limbs.
 - A gore toggle turns this off.
@@ -100,11 +106,16 @@ Called "Peasant" in game.
 
 **TBD (2D adaptation):** what "cover" means on a single plane (crouching behind crates and walls, ducking behind obstacles, retreating off-screen or out of line of sight); how Stalkers fit the faction system.
 
-### 9.2 Bandits (decided 2026-12-03, not hostile yet)
+### 9.2 Bandits (decided 2026-12-03; fighting decided 2026-12-07)
 
-- Humans on the shared rig and animations, with their own heads; no backpacks; sizes vary (84–100% of the player). They wear matched outfits in grays and browns: one colour for the whole shirt, one for the whole trousers (decided 2026-12-05). Some (about 40%) wear a sash, in green, red, blue, white, black or gray (decided 2026-12-06).
+- Humans on the shared rig and animations, with their own heads; no backpacks; sizes vary (84–100% of the player). A kill gives 25 XP (decided 2026-12-07; see `progression.md`). They wear matched outfits in grays and browns: one colour for the whole shirt, one for the whole trousers (decided 2026-12-05). Some (about 40%) wear a sash, in green, red, blue, white, black or gray (decided 2026-12-06).
 - Appear in groups of 1–3 and wander near where they appeared, idling now and then: look around, fidget (scratch head, stretch, hands on hips, loosen arms), hop, squat (and leave droppings), chat with a group mate.
-- **TBD:** hostility (always hostile, or neutral until provoked; see `factions.md`), weapons, and how they fight.
+- **Hostility (placeholder until faction standing is built, see `factions.md`):** about half the groups are hostile and attack the player once he comes near. The others leave him alone until he hits one of them, or any NPC near them; then they, and others nearby, turn hostile. They give up the chase once he gets far enough ahead for a moment (he can outrun them), but stay hostile and take it up again when he comes back near (decided 2026-12-07).
+- **Weapons:** a sword each; a few (about 12%, decided 2026-12-07; was 40%) also carry a shield. They draw them when a fight starts, and drop them when they die.
+- **How they fight:** they walk to the player when he is close and run when he is far; each walks and runs at its own slightly varying pace, and about half walk for a moment before breaking into a run, so a group spreads out (decided 2026-12-07). They keep apart instead of standing on top of each other, and jump walls up to a little over two tiles to keep chasing (decided 2026-12-07). In sword range they kite, stepping back and forth a little (more back the closer he is) to be harder to hit. They mix quick and heavy blows by the situation (heavy ones against a blocking player, quick ones to beat his wind-up). Their quick blows are telegraphed: a short, visible draw-back before the swing (decided 2026-12-07). Shield bearers raise their shields against his swings and often guard between their own blows. When the player breaks their guard with a heavy blow they visibly reel back, and can't block again for about 2 s (decided 2026-12-07). In a group they take turns, and some go round to his other side to flank him.
+- **Their blows** have the same impact effects as the player's and knock him back a bit. The player has no health yet (it doesn't drop).
+- **Health bars** (trial, decided 2026-12-07): while an enemy fights the player, its name, health bar and health stay shown above it (otherwise only for a while after a hit); it may be turned off after trying it.
+- **TBD:** how hostile groups are told apart from neutral ones.
 
 ### 9.3 Future enemies
 

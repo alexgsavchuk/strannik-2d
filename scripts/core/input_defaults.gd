@@ -11,6 +11,7 @@ const KEYS := {
 	&"jump": [KEY_SPACE, KEY_W, KEY_UP],
 	&"run": [KEY_SHIFT],
 	&"crouch": [KEY_S, KEY_DOWN],
+	&"stomp": [KEY_S, KEY_DOWN],  # in the air (on the ground the same keys crouch)
 	&"debug_new_world": [KEY_N],
 	&"debug_rain": [KEY_R],
 	&"toggle_hud": [KEY_ESCAPE],

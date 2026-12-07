@@ -1,14 +1,14 @@
-[gd_resource type="Resource" script_class="ItemDefinition" load_steps=3 format=3]
+[gd_resource type="Resource" script_class="ItemDefinition" load_steps=3 format=3 uid="uid://c5sip0sgadpv6"]
 
-[ext_resource type="Script" path="res://scripts/items/item_definition.gd" id="1"]
-[ext_resource type="Texture2D" path="res://assets/items/icons/poop.png" id="2"]
+[ext_resource type="Script" uid="uid://yy4uqdqskfyk" path="res://scripts/items/item_definition.gd" id="1"]
+[ext_resource type="Texture2D" uid="uid://8fhbgqerdbau" path="res://assets/items/icons/poop.png" id="2"]
 
 [resource]
 script = ExtResource("1")
 display_name = "Poop"
 type = 0
 rarity = 3
-material = ""
+material = 0
 subtype = ""
 description = "Bandit droppings, still faintly warm. Why are you carrying this?"
 worth = 0

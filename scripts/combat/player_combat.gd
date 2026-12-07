@@ -7,6 +7,9 @@ extends Node
 ## Actions: quick_slot_1 … quick_slot_10 (keys 1–9, 0), attack (left mouse), block (right
 ## mouse). See [InputDefaults].
 ##
+## AI characters use it too ([member use_input] off): their brain sets [member attack_held]
+## and [member block_held], calls [method press_attack], [method draw] and [method stow].
+##
 ## Arm poses are Vector3(shoulder, elbow, wrist) in radians (see set_arm_override).
 ## Shoulder angles marked "relative to the aim" add to PI/2 - aim, which points at the cursor.
 
@@ -32,6 +35,15 @@ enum Attack { NONE, WINDUP, PREP, SWING, RECOVER }
 
 ## Index 0 = key 1 … index 9 = key 0. Empty slots do nothing.
 @export var quick_belt: Array[HandItem] = []
+## Driven by the player's input actions. Off: by attack_held / block_held (an AI brain).
+@export var use_input: bool = true
+## Bodies in this group are never hit (an NPC's swings pass through other NPCs).
+@export var ignore_group: StringName = &""
+
+## Without input: attack is held (hold longer than the weapon's hold_threshold for a heavy
+## swing; release to swing), and block is held.
+var attack_held: bool = false
+var block_held: bool = false
 
 @export_group("Backpack")
 ## Time (s) to draw or put away an item.
@@ -49,6 +61,9 @@ enum Attack { NONE, WINDUP, PREP, SWING, RECOVER }
 @export_group("Feel")
 ## Time (s) to raise the shield, and to lower it.
 @export var block_raise_time: float = 0.08
+## A heavy blow on the shield breaks the guard: the shield drops and can't be raised for
+## this long (s).
+@export var guard_break_time: float = 0.8
 ## Time (s) a quick click takes to cock the sword back before swinging.
 @export var quick_prep_time: float = 0.06
 ## Chest lean (rad) at full wind-up (negative = back) and at the end of a heavy swing.
@@ -83,7 +98,7 @@ class HandState:
 
 var _hands: Dictionary = {}  # HandItem.Hand -> HandState
 var _attack: Attack = Attack.NONE
-var _last_fight: int = -100000  # ticks (ms) of the last swing or hit
+var _last_fight: int = -100000  # ticks (ms) of the last hit landed
 var _attack_time: float = 0.0
 var _hold_time: float = 0.0
 var _heavy: bool = false
@@ -93,7 +108,13 @@ var _swing_from: Vector3
 var _swing_end: Vector3
 var _torso_from: float = 0.0
 var _block: float = 0.0
+var _guard_broken: float = 0.0
 var _attack_buffer: float = 0.0
+## This quick swing comes up from below (MeleeWeapon.underhand_chance), and whether the
+## last one did; when the last quick swing ended (ticks, ms).
+var _underhand: bool = false
+var _last_underhand: bool = false
+var _last_quick_end: int = -100000
 var _trail: SwingTrail
 var _rng := RandomNumberGenerator.new()
 ## How far the current heavy swing was wound up (0..1), for its strength.
@@ -102,12 +123,15 @@ var _charge: float = 0.0
 ## who this swing has hit.
 var _last_blade := PackedVector2Array()
 var _hit_targets: Array = []
+## Arms this node has posed (so it clears only its own overrides, not a brain's fidgets).
+var _posed: Dictionary = {}
 
 @onready var _rig: HumanoidRig = get_node(^"../Rig")
 
 
 func _ready() -> void:
 	InputDefaults.ensure()
+	set_process_unhandled_input(use_input)
 	_rig.posed.connect(_on_rig_posed)
 	_rng.randomize()
 	_trail = SwingTrail.new()
@@ -119,9 +143,11 @@ func _ready() -> void:
 		_hands[hand] = state
 
 
-## In the middle of fighting: attacking now, or swung or hit something within
-## [param window] seconds. Clicks then swing rather than loot (see InteractionHover).
-func is_fighting(window: float = 1.5) -> bool:
+## In the middle of fighting: attacking now, or hit something within [param window]
+## seconds. Clicks then swing rather than loot (see InteractionHover). A swing that hits
+## nothing doesn't count once it is over: otherwise clicking a crate mid-window swung, and
+## each swing kept the window open.
+func is_fighting(window: float = 0.6) -> bool:
 	return _attack != Attack.NONE or Time.get_ticks_msec() - _last_fight < int(window * 1000.0)
 
 
@@ -142,6 +168,142 @@ func get_windup() -> float:
 
 func get_held(hand: HandItem.Hand) -> HandItem:
 	return (_hands[hand] as HandState).item
+
+
+## True while the shield is up.
+func is_blocking() -> bool:
+	return _block > 0.5
+
+
+## Whether the raised shield stops a blow from [param from] (global): only from the front.
+func blocks_from(from: Vector2) -> bool:
+	var owner_body: Node2D = get_parent() as Node2D
+	return is_blocking() and (from.x - owner_body.global_position.x) * float(_rig.facing) > 0.0
+
+
+## Where the held shield is (global), or the owner's chest without one.
+func get_shield_point() -> Vector2:
+	var off: HandState = _hands[HandItem.Hand.OFF]
+	if off.sprite != null:
+		return off.sprite.global_position
+	return (get_parent() as Node2D).global_position + Vector2(0.0, -100.0 * _rig.size)
+
+
+## True from the start of a wind-up to the end of the swing (not the recovery).
+func is_attacking() -> bool:
+	return _attack == Attack.WINDUP or _attack == Attack.PREP or _attack == Attack.SWING
+
+
+## True while a heavy wind-up is held (past the weapon's hold_threshold).
+func is_charging() -> bool:
+	return _attack == Attack.WINDUP and _weapon() != null and _hold_time > _weapon().hold_threshold
+
+
+func is_busy() -> bool:
+	return _attack != Attack.NONE
+
+
+## Starts a swing (as a click on attack would); hold [member attack_held] for a heavy one.
+func press_attack() -> void:
+	_attack_buffer = attack_buffer_time
+
+
+## A heavy blow broke the guard: the shield drops at once and stays down [param time] s
+## (negative: guard_break_time).
+func break_guard(time: float = -1.0) -> void:
+	_block = 0.0
+	_guard_broken = time if time >= 0.0 else guard_break_time
+
+
+## True while a broken guard can't be raised again.
+func is_guard_broken() -> bool:
+	return _guard_broken > 0.0
+
+
+## Breaks off a charging heavy wind-up (held past the weapon's hold_threshold) when hit;
+## a quick swing (a click, or a wind-up not held that long) and a swing under way carry on,
+## so a blow never stops the fighter from hitting back. Right after, a new swing can start
+## at once (no recovery wait); with attack still held, a new wind-up begins by itself.
+## Returns whether it broke one off.
+func interrupt_windup() -> bool:
+	var weapon: MeleeWeapon = _weapon()
+	if _attack != Attack.WINDUP or weapon == null or _hold_time < weapon.hold_threshold:
+		return false
+	cancel_attack()
+	_attack_time = _recover_time() * 0.35  # free to swing again at once (the arm still eases)
+	if (Input.is_action_pressed(&"attack") if use_input else attack_held):
+		_attack_buffer = attack_buffer_time  # still held: wind up again
+	return true
+
+
+## Breaks off a wind-up or swing (e.g. when hit); the arm eases back.
+func cancel_attack() -> void:
+	if _attack == Attack.WINDUP or _attack == Attack.PREP or _attack == Attack.SWING:
+		_trail.end()
+		_attack = Attack.RECOVER
+		_attack_time = 0.0
+		_heavy = false
+		_swing_end = (_hands[HandItem.Hand.MAIN] as HandState).pose
+		_torso_from = _rig.torso_offset
+	_attack_buffer = 0.0
+	attack_held = false
+
+
+## Draws [param item] into its hand (from the pack, animated); a held item there is put
+## away first. Nothing if it is already held.
+func draw(item: HandItem) -> void:
+	if item == null:
+		return
+	var state: HandState = _hands[item.hand]
+	if state.item == item or state.task_item == item and state.task == Task.DRAW:
+		return
+	if state.task != Task.NONE:
+		state.queued = item
+	elif state.item != null:
+		state.queued = item
+		_begin_task(state, Task.STOW, state.item)
+	else:
+		_begin_task(state, Task.DRAW, item)
+
+
+## Lets go of everything in hand (e.g. on death): the hands are emptied at once and each
+## item comes back as {"texture", "transform" (global, as it was held), "z" (its absolute
+## draw order)}, for something else to drop.
+func release_held() -> Array[Dictionary]:
+	var released: Array[Dictionary] = []
+	_trail.end()
+	_attack = Attack.NONE
+	for hand: HandItem.Hand in [HandItem.Hand.MAIN, HandItem.Hand.OFF]:
+		var state: HandState = _hands[hand]
+		if state.sprite != null and state.sprite.texture != null and state.sprite.visible:
+			released.append({"texture": state.sprite.texture, "transform": state.sprite.global_transform,
+				"z": _absolute_z(state.sprite)})
+		_hide_sprite(state)
+		state.item = null
+		state.task = Task.NONE
+		state.queued = null
+		state.weight = 0.0
+	return released
+
+
+static func _absolute_z(item: CanvasItem) -> int:
+	var z: int = 0
+	var node: Node = item
+	while node is CanvasItem:
+		var canvas_item: CanvasItem = node
+		z += canvas_item.z_index
+		if not canvas_item.z_as_relative:
+			break
+		node = node.get_parent()
+	return z
+
+
+## Puts away what [param hand] holds (animated).
+func stow(hand: HandItem.Hand) -> void:
+	var state: HandState = _hands[hand]
+	state.queued = null
+	if state.item != null and state.task == Task.NONE and not (hand == HandItem.Hand.MAIN and is_busy()):
+		_begin_task(state, Task.STOW, state.item)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -186,12 +348,46 @@ func _physics_process(delta: float) -> void:
 	for state: HandState in [main, off]:
 		if state.weight > 0.0:
 			_rig.set_arm_override(state.side, state.pose.x, state.pose.y, state.pose.z, state.weight)
-		else:
+			_posed[state.side] = true
+		elif _posed.get(state.side, false):
 			_rig.clear_arm_override(state.side)
-	_rig.torso_offset = torso
+			_posed[state.side] = false
+	if torso != 0.0 or _attack != Attack.NONE or _posed.get(&"torso", false):
+		_rig.torso_offset = torso
+		_posed[&"torso"] = torso != 0.0 or _attack != Attack.NONE
 
 
 # --- Quick belt, drawing and stowing ------------------------------------------
+
+## Draws or stows the quick belt's item [param index] (0 = key 1), as its key does.
+func use_slot(index: int) -> void:
+	_use_slot(index)
+
+
+## Whether [param item] is in a hand now.
+func is_held(item: HandItem) -> bool:
+	for state: HandState in [_hands[HandItem.Hand.MAIN], _hands[HandItem.Hand.OFF]]:
+		if state.item == item:
+			return true
+	return false
+
+
+## Puts [param item] away at once if a hand holds it or is drawing it (it left the quick
+## belt). No stow motion.
+func remove_held(item: HandItem) -> void:
+	for state: HandState in [_hands[HandItem.Hand.MAIN], _hands[HandItem.Hand.OFF]]:
+		if state.queued == item:
+			state.queued = null
+		if state.task_item == item and state.task != Task.NONE:
+			state.task = Task.NONE
+		if state.item == item:
+			if state == _hands[HandItem.Hand.MAIN]:
+				cancel_attack()
+			state.item = null
+			_hide_sprite(state)
+			item_stowed.emit(item)
+			item_swapped.emit(item, false)
+
 
 func _use_slot(index: int) -> void:
 	if index >= quick_belt.size() or quick_belt[index] == null:
@@ -351,7 +547,10 @@ func _on_rig_posed() -> void:
 func _update_block(delta: float, _main: HandState, off: HandState) -> void:
 	# Only a shield blocks: without one, block does nothing.
 	var has_shield: bool = off.item is Shield and off.task == Task.NONE
-	var wants: bool = Input.is_action_pressed(&"block") and has_shield
+	var wants: bool = (Input.is_action_pressed(&"block") if use_input else block_held) and has_shield
+	if _guard_broken > 0.0:
+		_guard_broken -= delta
+		wants = false
 	_block = move_toward(_block, 1.0 if wants else 0.0, delta / maxf(block_raise_time, 0.001))
 
 
@@ -390,7 +589,6 @@ func _begin_swing(weapon: MeleeWeapon, heavy: bool) -> void:
 	_trail.begin(weapon, _rng)
 	_last_blade = PackedVector2Array()
 	_hit_targets.clear()
-	_last_fight = Time.get_ticks_msec()
 	swing_started.emit(weapon, heavy)
 
 
@@ -434,6 +632,8 @@ func _sweep_hits(grip: Vector2, tip: Vector2) -> void:
 	for result: Dictionary in _rig.get_world_2d().direct_space_state.intersect_shape(query, 16):
 		var target: Node2D = result.collider as Node2D
 		if target == null or _hit_targets.has(target) or not target.has_method(&"take_hit"):
+			continue
+		if ignore_group != &"" and target.is_in_group(ignore_group):
 			continue
 		var hit: MeleeHit = _make_hit(target, grip, tip, tip - last[1])
 		if hit == null:
@@ -495,9 +695,12 @@ func _pose_attack(main: HandState, aim_center: float, delta: float) -> float:
 			main.pose = _windup_from.lerp(heavy, raise)
 			main.weight = lerpf(_windup_from_weight, 1.0, minf(raise * 3.0, 1.0))
 			var lean: float = lerpf(_torso_from, heavy_windup_lean, raise)
-			if not Input.is_action_pressed(&"attack"):
+			if not (Input.is_action_pressed(&"attack") if use_input else attack_held):
 				_heavy = _hold_time >= weapon.hold_threshold
 				_charge = clampf(_hold_time / maxf(weapon.heavy_charge_time, 0.001), 0.0, 1.0)
+				# A quick swing chained onto the last one sometimes comes up from below.
+				var chained: bool = Time.get_ticks_msec() - _last_quick_end <= int(weapon.chain_window * 1000.0)
+				_underhand = not _heavy and chained and not _last_underhand and _rng.randf() < weapon.underhand_chance
 				_attack = Attack.SWING if _heavy else Attack.PREP
 				_attack_time = 0.0
 				_swing_from = main.pose
@@ -507,7 +710,7 @@ func _pose_attack(main: HandState, aim_center: float, delta: float) -> float:
 			return lean
 		Attack.PREP:
 			# A quick click: cock the sword back briefly, then swing.
-			var quick: Vector3 = weapon.quick_windup_pose + Vector3(aim_center, 0.0, 0.0)
+			var quick: Vector3 = (weapon.underhand_windup_pose if _underhand else weapon.quick_windup_pose) 				+ Vector3(aim_center, 0.0, 0.0)
 			var k: float = 1.0 - pow(1.0 - minf(_attack_time / maxf(quick_prep_time, 0.001), 1.0), 2.0)
 			main.pose = _swing_from.lerp(quick, k)
 			main.weight = 1.0
@@ -519,7 +722,7 @@ func _pose_attack(main: HandState, aim_center: float, delta: float) -> float:
 			return _torso_from
 		Attack.SWING:
 			var duration: float = weapon.heavy_swing_time if _heavy else weapon.quick_swing_time
-			var strike: Vector3 = weapon.heavy_strike_pose if _heavy else weapon.quick_strike_pose
+			var strike: Vector3 = weapon.heavy_strike_pose if _heavy 				else (weapon.underhand_strike_pose if _underhand else weapon.quick_strike_pose)
 			var target: Vector3 = strike + Vector3(aim_center, 0.0, 0.0)
 			# Snaps out at full speed and eases into the follow-through.
 			var k: float = 1.0 - pow(1.0 - minf(_attack_time / duration, 1.0), 3.0)
@@ -528,6 +731,9 @@ func _pose_attack(main: HandState, aim_center: float, delta: float) -> float:
 			var lean: float = lerpf(_torso_from, heavy_swing_lean if _heavy else quick_swing_lean, k)
 			if _attack_time >= duration:
 				_trail.end()
+				if not _heavy:
+					_last_quick_end = Time.get_ticks_msec()
+					_last_underhand = _underhand
 				_attack = Attack.RECOVER
 				_attack_time = 0.0
 				_swing_end = main.pose

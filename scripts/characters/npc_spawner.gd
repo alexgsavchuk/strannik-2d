@@ -11,6 +11,11 @@ extends Node2D
 signal npc_died(npc: NpcController)
 ## One of its NPCs lost its head (see NpcController.decapitated).
 signal npc_decapitated(npc: NpcController)
+## One of its NPCs started fighting (see NpcController.aggroed).
+signal npc_aggroed(npc: NpcController, target: Node2D)
+## An NPC's swing started, or hit [param target] (told already; see PlayerCombat).
+signal npc_swing_started(npc: NpcController, heavy: bool)
+signal npc_hit_landed(npc: NpcController, target: Node2D, hit: MeleeHit)
 
 @export var npc_scene: PackedScene
 ## Kinds of NPC; each group picks one at random.
@@ -33,6 +38,8 @@ signal npc_decapitated(npc: NpcController)
 @export var awake_distance: float = 5000.0
 
 var _count: int = 0
+## The player, handed to every NPC (who they watch for and fight). Set by the level.
+var player: Node2D
 
 
 ## Adds groups to [param world] (a segment just built from [param layout]), leaving the
@@ -59,6 +66,8 @@ func populate(world: GeneratedWorld, layout: WorldLayout, clear_column: int = -1
 			maxi(definition.max_group_size, definition.min_group_size))
 		var home: Vector2 = spot.position
 		var group: Array = []
+		# The whole group is hostile or not (NpcDefinition.hostile_chance).
+		var hostile: bool = rng.randf() < definition.hostile_chance
 		for i: int in size:
 			var npc: NpcController = npc_scene.instantiate()
 			_count += 1
@@ -69,6 +78,8 @@ func populate(world: GeneratedWorld, layout: WorldLayout, clear_column: int = -1
 			npc.kill_y = kill_y
 			npc.fell_out_of_world.connect(npc.queue_free)
 			npc.setup(definition, home.x, rng.randi())
+			npc.player = player
+			npc.hostile = hostile
 			_watch(npc)
 			group.append(npc)
 		for npc: NpcController in group:
@@ -97,6 +108,13 @@ func clear() -> void:
 func _watch(npc: NpcController) -> void:
 	npc.died.connect(func(dead: NpcController) -> void: npc_died.emit(dead))
 	npc.decapitated.connect(func(dead: NpcController) -> void: npc_decapitated.emit(dead))
+	npc.aggroed.connect(func(who: NpcController, target: Node2D) -> void: npc_aggroed.emit(who, target))
+	var combat: PlayerCombat = npc.get_node_or_null(^"Combat") as PlayerCombat
+	if combat != null:
+		combat.swing_started.connect(func(_weapon: MeleeWeapon, heavy: bool) -> void:
+			npc_swing_started.emit(npc, heavy))
+		combat.hit_landed.connect(func(target: Node2D, hit: MeleeHit) -> void:
+			npc_hit_landed.emit(npc, target, hit))
 	if dust != null:
 		dust.watch(npc.rig)
 	if droppings != null:
@@ -105,6 +123,10 @@ func _watch(npc: NpcController) -> void:
 		npc.rig.footstep.connect(func(at: Vector2, strength: float, draw_z: int) -> void:
 			if _on_screen(at):
 				footsteps.play_step(at, strength, footstep_volume_db))
+		# Jumps and landings sound as the player's do (on screen, footstep_volume_db quieter).
+		npc.jumped.connect(func() -> void:
+			if _on_screen(npc.global_position):
+				footsteps.play_jump(npc.global_position, footstep_volume_db))
 		npc.rig.landed.connect(func(at: Vector2, strength: float, _z: int) -> void:
 			if _on_screen(at):
 				footsteps.play_impact(at, strength, footstep_volume_db))

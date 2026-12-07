@@ -51,6 +51,12 @@ const DECAL_SHADER: Shader = preload("res://assets/shaders/blood_decal.gdshader"
 @export var splat_spin: float = 1.2
 @export var splat_life: Vector2 = Vector2(0.14, 0.24)
 @export var splat_growth: float = 1.35
+## Sometimes a blow throws more splats: the chance of a second (and, as often again, a
+## third), each smaller (splat_extra_scale of the first, min/max) and up to
+## splat_extra_offset px from the hit, mostly along the blow.
+@export_range(0.0, 1.0) var splat_extra_chance: float = 0.45
+@export var splat_extra_scale: Vector2 = Vector2(0.55, 0.85)
+@export var splat_extra_offset: float = 26.0
 @export_group("Backdrop splashes")
 ## Chance a drop flies at the scenery behind: if, after backdrop_time (s), it is in front
 ## of a mesa ([method GeneratedWorld.backdrop_depth_at]), it splashes onto its face (a
@@ -125,6 +131,13 @@ func bleed(at: Vector2, direction: Vector2, strength: float, draw_z: int, depth:
 		_spawn_drop(at + Vector2(_rng.randf_range(-6.0, 6.0), _rng.randf_range(-8.0, 8.0)), velocity,
 			draw_z + z_front, depth)
 	_spawn_splat(at, s, draw_z + z_front + 1)
+	var chance: float = splat_extra_chance
+	for i: int in 2:
+		if _rng.randf() >= chance:
+			break
+		chance *= splat_extra_chance
+		var offset: Vector2 = dir.rotated(_rng.randf_range(-1.1, 1.1)) * _rng.randf_range(0.35, 1.0) * splat_extra_offset
+		_spawn_splat(at + offset, s, draw_z + z_front + 1, _rng.randf_range(splat_extra_scale.x, splat_extra_scale.y))
 
 
 func clear() -> void:
@@ -158,7 +171,7 @@ func _spawn_drop(at: Vector2, velocity: Vector2, z: int, depth: int) -> void:
 	_pose_drop(drop)
 
 
-func _spawn_splat(at: Vector2, strength: float, z: int) -> void:
+func _spawn_splat(at: Vector2, strength: float, z: int, size_share: float = 1.0) -> void:
 	if splat_textures.is_empty():
 		return
 	var splat: Dictionary = _free_item(_splats, 24)
@@ -175,7 +188,7 @@ func _spawn_splat(at: Vector2, strength: float, z: int) -> void:
 	splat.age = 0.0
 	splat.spin = _rng.randf_range(-splat_spin, splat_spin)
 	splat.life = _rng.randf_range(splat_life.x, splat_life.y)
-	splat.size = lerpf(splat_scale.x, splat_scale.y, strength) * _rng.randf_range(0.85, 1.15)
+	splat.size = lerpf(splat_scale.x, splat_scale.y, strength) * _rng.randf_range(0.85, 1.15) * size_share
 	_pose_splat(splat)
 
 

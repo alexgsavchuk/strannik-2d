@@ -11,6 +11,13 @@ extends HandItem
 @export var quick_strike_pose: Vector3 = Vector3(-1.05, 0.2, -1.0)
 @export var quick_swing_time: float = 0.11
 @export var quick_recover_time: float = 0.2
+## Chained quick swings (one started within chain_window s of the last quick swing ending)
+## come up from below instead, with underhand_chance (never two in a row): the arm low and
+## back, the blade trailing down, swung up through the aim.
+@export var chain_window: float = 0.5
+@export_range(0.0, 1.0) var underhand_chance: float = 0.5
+@export var underhand_windup_pose: Vector3 = Vector3(-1.9, 0.4, -2.1)
+@export var underhand_strike_pose: Vector3 = Vector3(1.0, 0.3, 0.8)
 
 @export_group("Heavy swing")
 ## Holding attack longer than this (s) makes the release a heavy swing.

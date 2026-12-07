@@ -43,6 +43,17 @@ extends Node2D
 @export var impact_scale: Vector2 = Vector2(0.4, 0.68)
 @export var impact_spread_speed: float = 90.0
 @export var impact_tint: Color = Color(0.52, 0.48, 0.42)
+@export_group("Stomp")
+## A stomp landing: a big cloud, many large puffs (min, max, by strength) bursting out
+## low along the ground both ways, some rising.
+@export var stomp_puffs: Vector2i = Vector2i(8, 16)
+@export var stomp_alpha: Vector2 = Vector2(0.3, 0.5)
+@export var stomp_scale: Vector2 = Vector2(0.8, 1.5)
+@export var stomp_spread_speed: Vector2 = Vector2(120.0, 340.0)
+@export var stomp_width: float = 70.0
+## The cloud's size follows the drop: x1 at stomp_size_drop px, within stomp_size_range.
+@export var stomp_size_drop: float = 260.0
+@export var stomp_size_range: Vector2 = Vector2(0.35, 2.2)
 @export_group("Steam")
 ## Steam puffs: a paler, cooler tint, faint, small and narrow (taller than wide), rising
 ## slowly with a sway and growing as they thin out.
@@ -79,6 +90,13 @@ extends Node2D
 @export_range(0.0, 1.0) var front_share: float = 0.3
 @export_range(0.0, 1.0) var front_alpha: float = 0.6
 
+## Ground debris per footstep (share of GroundDebris.count's low end: walking, running).
+@export var step_debris: Vector2 = Vector2(0.3, 0.85)
+## How hard footstep bits fly (share of GroundDebris' launch speed: walking, running).
+@export var step_debris_kick: Vector2 = Vector2(0.75, 1.05)
+## Bits of earth kicked up with the floor puffs (landings, impacts on the ground,
+## stomps). Optional; the test level sets it.
+var debris: GroundDebris
 var _puffs: Array[Dictionary] = []  # {sprite, velocity, age, life, size, aspect, alpha, spin}
 var _rng := RandomNumberGenerator.new()
 
@@ -121,6 +139,8 @@ func puff_impact(at: Vector2, normal: Vector2, strength: float, draw_z: int) -> 
 	var along := Vector2(-n.y, n.x)
 	var count: int = _rng.randi_range(impact_puffs.x, maxi(impact_puffs.x, roundi(lerpf(impact_puffs.x, impact_puffs.y, s))))
 	var floor_like: bool = n.y < -0.6
+	if debris != null and floor_like:
+		debris.throw(at, n, s, draw_z)
 	for i: int in count:
 		var side: float = -1.0 if i % 2 == 0 else 1.0
 		var velocity: Vector2 = along * side * impact_spread_speed * lerpf(0.4, 1.0, s) * _rng.randf_range(0.3, 1.0) \
@@ -133,6 +153,27 @@ func puff_impact(at: Vector2, normal: Vector2, strength: float, draw_z: int) -> 
 		if not floor_like:
 			# Against a wall: centered on the contact, not sunk into a ground line.
 			_place_free(puff, spot + n * 6.0, draw_z + (z_front if _rng.randf() < front_share else z_behind), 1.0)
+
+
+## A stomp landing at [param at] (on the ground) with [param strength] 0..1, after a drop
+## of [param drop] px: the cloud's size, reach and puff count grow in proportion to the
+## drop (drop ÷ stomp_size_drop, clamped to stomp_size_range).
+func puff_stomp(at: Vector2, strength: float, draw_z: int, drop: float = -1.0) -> void:
+	var s: float = clampf(strength, 0.0, 1.0)
+	var grow: float = 1.0 if drop < 0.0 else clampf(drop / maxf(stomp_size_drop, 1.0), stomp_size_range.x, stomp_size_range.y)
+	if debris != null:
+		debris.throw(at, Vector2.UP, s, draw_z, 2.0 * grow)
+	var count: int = roundi(lerpf(stomp_puffs.x, stomp_puffs.y, s) * clampf(grow, 0.6, 1.8))
+	for i: int in count:
+		var side: float = -1.0 if i % 2 == 0 else 1.0
+		var out: float = _rng.randf()
+		var velocity := Vector2(side * lerpf(stomp_spread_speed.x, stomp_spread_speed.y, out) * lerpf(0.6, 1.0, s) * sqrt(grow),
+			-rise_speed * _rng.randf_range(0.5, 3.0))
+		var spot: Vector2 = at + Vector2(side * out * stomp_width * grow, 0.0)
+		var puff: Dictionary = _spawn(spot, velocity, lerpf(stomp_scale.x, stomp_scale.y, s) * grow * _rng.randf_range(0.8, 1.15),
+			lerpf(stomp_alpha.x, stomp_alpha.y, s), draw_z, true)
+		if not puff.is_empty():
+			puff.color = impact_tint
 
 
 ## Re-places a puff made by _spawn at [param at] (not sunk to a ground line), at z
@@ -156,6 +197,9 @@ func _on_footstep(at: Vector2, strength: float, draw_z: int) -> void:
 		var velocity := Vector2(_rng.randf_range(-25.0, 25.0), -rise_speed * _rng.randf_range(0.2, 1.0))
 		_spawn(at + Vector2(_rng.randf_range(-scatter, scatter), 0.0), velocity,
 			lerpf(step_scale.x, step_scale.y, t), lerpf(step_alpha.x, step_alpha.y, t), draw_z)
+	if debris != null:
+		# A scuff of dirt: about one bit every other step walking, one or two running.
+		debris.throw(at, Vector2.UP, 0.0, draw_z, lerpf(step_debris.x, step_debris.y, t), lerpf(step_debris_kick.x, step_debris_kick.y, t))
 
 
 func _on_landed(at: Vector2, strength: float, draw_z: int) -> void:
@@ -167,6 +211,8 @@ func _on_landed(at: Vector2, strength: float, draw_z: int) -> void:
 			-rise_speed * _rng.randf_range(0.1, 0.8))
 		_spawn(at + Vector2(side * _rng.randf_range(4.0, scatter * 2.0), 0.0), velocity,
 			lerpf(land_scale.x, land_scale.y, t), lerpf(land_alpha.x, land_alpha.y, t), draw_z)
+	if debris != null:
+		debris.throw(at, Vector2.UP, t, draw_z)
 
 
 ## One faint puff of steam rising from [param at] (world), drawn at z [param z] (e.g.

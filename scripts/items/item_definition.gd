@@ -3,14 +3,18 @@ extends Resource
 ## One kind of item (a red gem, a green sash, iron 9mm rounds). Stacks and inventories
 ## hold these with a count; the definition itself never changes in play.
 
-enum Type { TREASURE, AMMO, BACKPACK, BELT, HEAD, FACE, NECK, SHOULDERS, CHEST, HANDS, LEGS, FEET, RING, TRINKET }
+## WEAPON and SHIELD (since 2026-12-07) are last, so saved items keep their values.
+enum Type { TREASURE, AMMO, BACKPACK, BELT, HEAD, FACE, NECK, SHOULDERS, CHEST, HANDS, LEGS, FEET, RING, TRINKET, WEAPON, SHIELD }
 ## JUNK: next to worthless (droppings and the like). Last, so saved items keep their values.
 enum Rarity { COMMON, UNCOMMON, RARE, JUNK }
+## What a crafted item is made of: one material each (NONE: not applicable, e.g. gems).
+enum ItemMaterial { NONE, CLOTH, LEATHER, IRON, WOOD }
 
 ## Shown names, matching [enum Type] and [enum Rarity].
 const TYPE_NAMES: PackedStringArray = ["Treasure", "Ammo", "Backpack", "Belt", "Head", "Face",
-	"Neck", "Shoulders", "Chest", "Hands", "Legs", "Feet", "Ring", "Trinket"]
+	"Neck", "Shoulders", "Chest", "Hands", "Legs", "Feet", "Ring", "Trinket", "Melee", "Shield"]
 const RARITY_NAMES: PackedStringArray = ["Common Item", "Uncommon Item", "Rare Item", "Junk"]
+const MATERIAL_NAMES: PackedStringArray = ["", "Cloth", "Leather", "Iron", "Wood"]
 ## Equipment slots each type can be worn in (none: it can't be worn).
 const TYPE_SLOTS: Dictionary = {
 	Type.BACKPACK: [&"back"], Type.BELT: [&"waist"], Type.HEAD: [&"head"], Type.FACE: [&"face"],
@@ -22,8 +26,8 @@ const TYPE_SLOTS: Dictionary = {
 @export var display_name: String = ""
 @export var type: Type = Type.TREASURE
 @export var rarity: Rarity = Rarity.COMMON
-## What a crafted item is made of (empty: not applicable).
-@export var material: String = ""
+## What a crafted item is made of (NONE: not applicable).
+@export var material: ItemMaterial = ItemMaterial.NONE
 ## Extra detail after the type, e.g. "9mm" for ammo (empty: none).
 @export var subtype: String = ""
 @export_multiline var description: String = ""
@@ -37,6 +41,9 @@ const TYPE_SLOTS: Dictionary = {
 @export var gear: GearDefinition
 ## Backpack slots it gives when worn on the back (backpacks only).
 @export var bag_slots: int = 0
+## What it is in the hand (weapons and shields): kept on the quick belt, drawn with its
+## number key ([PlayerCombat]).
+@export var hand_item: HandItem
 
 
 func get_type_name() -> String:
@@ -46,6 +53,11 @@ func get_type_name() -> String:
 ## The type, plus the subtype if any: "Ammo · 9mm".
 func get_type_line() -> String:
 	return get_type_name() if subtype.is_empty() else "%s · %s" % [get_type_name(), subtype]
+
+
+## The material's name ("Iron"), empty for none.
+func get_material_name() -> String:
+	return MATERIAL_NAMES[material]
 
 
 func get_rarity_name() -> String:

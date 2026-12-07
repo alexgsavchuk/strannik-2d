@@ -1,14 +1,14 @@
-[gd_resource type="Resource" script_class="ItemDefinition" load_steps=3 format=3]
+[gd_resource type="Resource" script_class="ItemDefinition" load_steps=3 format=3 uid="uid://cyumioa8g4kuf"]
 
-[ext_resource type="Script" path="res://scripts/items/item_definition.gd" id="1"]
-[ext_resource type="Texture2D" path="res://assets/items/icons/red_gem.png" id="2"]
+[ext_resource type="Script" uid="uid://yy4uqdqskfyk" path="res://scripts/items/item_definition.gd" id="1"]
+[ext_resource type="Texture2D" uid="uid://b3gcoa0crw8dg" path="res://assets/items/icons/red_gem.png" id="2"]
 
 [resource]
 script = ExtResource("1")
 display_name = "Red Gem"
 type = 0
 rarity = 1
-material = ""
+material = 0
 subtype = ""
 description = "A shiny red gem. Possibly a ruby, but it could just as well be glass from a church window."
 worth = 220

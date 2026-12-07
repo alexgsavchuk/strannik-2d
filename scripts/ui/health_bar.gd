@@ -36,6 +36,9 @@ var offset: Vector2 = Vector2(0.0, -200.0)
 var _share: float = 1.0
 var _chip: float = 1.0
 var _since: float = INF
+## Kept fully shown (even at full health) while pinned: see [method set_pinned].
+var _pinned: bool = false
+var _unpinning: bool = false  # fading out after a pin, even at full health
 var _dead: bool = false
 var _health: float = 0.0
 var _max_health: float = 1.0
@@ -56,6 +59,16 @@ func set_health(health: float, max_health: float, dead: bool = false) -> void:
 	queue_redraw()
 
 
+## Keeps it shown while [param on] (an NPC fighting). Unpinned, it fades as after a hit.
+func set_pinned(on: bool) -> void:
+	if _pinned == on:
+		return
+	_pinned = on
+	_unpinning = not on
+	_since = 0.0
+	queue_redraw()
+
+
 func _process(delta: float) -> void:
 	if follow != null and is_instance_valid(follow):
 		position = follow.position + offset
@@ -63,15 +76,18 @@ func _process(delta: float) -> void:
 		visible = false
 		return
 	_since += delta
+	if _pinned and not _dead:
+		_since = minf(_since, chip_delay + 0.001)  # held at full opacity (the chip still drains)
 	if _since > chip_delay and _chip > _share:
 		_chip = maxf(_chip - chip_rate * delta, _share)
 	var hold: float = 0.6 if _dead else show_time
 	var alpha: float = 1.0 - clampf((_since - hold) / maxf(fade_time, 0.01), 0.0, 1.0)
-	visible = alpha > 0.0 and (_share < 1.0 or _dead)
+	visible = alpha > 0.0 and (_share < 1.0 or _dead or _pinned or _unpinning)
 	modulate.a = alpha
 	if not visible and _since > hold:
 		_since = INF
 		_chip = _share
+		_unpinning = false
 	queue_redraw()
 
 

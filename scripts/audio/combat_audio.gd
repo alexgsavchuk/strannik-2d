@@ -22,6 +22,13 @@ extends SoundPool
 @export var hit_volume_db: Vector2 = Vector2(-9.0, -3.0)
 @export var hit_pitch: Vector2 = Vector2(0.9, 1.1)
 
+@export_group("Block")
+## A blow taken on a shield (the player's on an NPC's, or an NPC's on his): impact_shield.wav
+## (the user's, converted from AIFF on 2026-12-07).
+@export var block_sound: AudioStream = preload("res://assets/audio/combat/impact_shield.wav")
+@export var block_volume_db: Vector2 = Vector2(-6.0, 0.0)
+@export var block_pitch: Vector2 = Vector2(0.92, 1.08)
+
 @export_group("Grunt")
 ## One grunt per hit at most, picked at random (never the same twice in a row), with
 ## grunt_chance; none within grunt_gap (s) of the last.
@@ -63,7 +70,24 @@ func play_hit(at: Vector2, strength: float) -> void:
 	play(hit_sounds[index], at, volume, _rng.randf_range(hit_pitch.x, hit_pitch.y))
 
 
+## A blow stopped by a shield at [param at] (world), [param strength] 0..1.
+func play_block(at: Vector2, strength: float) -> void:
+	if block_sound == null:
+		return
+	var volume: float = lerpf(block_volume_db.x, block_volume_db.y, clampf(strength, 0.0, 1.0)) 		+ _rng.randf_range(-volume_jitter_db, volume_jitter_db)
+	play(block_sound, at, volume, _rng.randf_range(block_pitch.x, block_pitch.y))
+
+
 ## The body hit at [param at] (world) grunts, with [member grunt_chance].
+## A grunt at [param at] now (no chance roll or gap): e.g. each NPC a stomp knocks over.
+func play_grunt_now(at: Vector2) -> void:
+	if grunt_sounds.is_empty():
+		return
+	var index: int = _rng.randi_range(0, grunt_sounds.size() - 1)
+	play(grunt_sounds[index], at, grunt_volume_db + _rng.randf_range(-volume_jitter_db, volume_jitter_db),
+		_rng.randf_range(grunt_pitch.x, grunt_pitch.y))
+
+
 func play_grunt(at: Vector2) -> void:
 	if grunt_sounds.is_empty() or _rng.randf() >= grunt_chance:
 		return

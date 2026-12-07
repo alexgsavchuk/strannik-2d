@@ -12,6 +12,7 @@ _Implementation notes. Agents keep this in sync with the code and may edit it fr
 |---|---|
 | `scripts/pickups/pickup_definition.gd` | `PickupDefinition` resource: id (`&"gold"`), amount, popup text and color, spin frames, glow, shimmer, sparks, collect burst, bounce |
 | `resources/pickups/gold_coin.tres` | The gold coin |
+| `resources/pickups/silver_coin.tres`, `assets/pickups/silver_coin_spin_0..7.png` | The silver coin (2026-12-07; worth 1, gold 5): the gold coin's frames recoloured to a cool silver (luminance^0.85 × 1.12, tinted (0.95, 0.97, 1.02)), `scale` 0.8, a cooler glow and light, its sound pitched 1.12–1.2; id `silver` |
 | `assets/pickups/` | `coin_spin_0` … `coin_spin_7` (32×32, one spin, played in order), `spark_large.png`, `spark_small.png` (the twinkles on a coin) |
 | `assets/effects/` | `bullet_impact.png` (the collect flash), `particle_spark_small.png` (the collect sparks) |
 | `scripts/pickups/pickup.gd` | `Pickup` (`Node2D`): one pickup in the world. Builds its own children; driven by the manager's `tick()` |
@@ -52,3 +53,7 @@ Enemy drops (thrown out and landing), gems, a magnet or pickup range stat, where
 When an NPC dies, `NpcSpawner.npc_died` reaches `worldgen_test.gd` (`_on_npc_died`): with its definition's `coin_drop_chance` (bandits 0.5) it drops `coin_drop_count` (1–3) coins from its hips. Each is spawned and `Pickup.pop(speed, drift)`: thrown up at 380–520 px/s and sideways up to ±110 px/s (spread across the coins, so they burst out to both sides). It grows in from 20% size over 0.22 s, overshooting a little; while in the air it drifts sideways; each landing bounces it livelier than a normal hop (rebound at least 50%, so once or twice) and halves the drift.
 
 **Walls:** coins never fly into a wall. Before spawning them, `_wall_distance` casts horizontal rays each way from the body's feet at 10, 45, 90 and 140 px up (a coin's flight height), up to `coin_wall_reach` 240 px, skipping one-way shapes (crates, mesa tops: the ray continues past them) and surfaces at another depth. The nearest wall each side, less `coin_room` 16 px, gives the x range the coins stay in: they spawn within it and `pop(speed, drift, limits)` keeps their drift within it, bouncing back off a limit at 35% of their sideways speed. With a wall closer than `coin_wall_clear` 150 px on one side only, every coin flies the other way. (A check with bandits killed against 16 step walls: 6 of 80 coins ended inside a wall before, none after.) `collectable` is false until it first touches the ground, and `PickupManager` doesn't collect it before then.
+
+## Silver (2026-12-07)
+
+The test level's `silver_share` (70%) of coins, scattered or dropped by dead NPCs, are silver (`_pick_coin()`; `silver_coin` defaults to `silver_coin.tres`). A coin's `amount` is its worth in gold: silver 1, gold 5 (`gold_coin.tres` `amount` 5, was 1). Both add to the one gold count (`_on_pickup_collected`); there is no separate silver count (a trial silver counter in the backpack band was removed the same day).

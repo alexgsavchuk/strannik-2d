@@ -6,11 +6,20 @@ extends CharacterBody2D
 ## the mouse); moving away from it backtracks at a slower speed.
 ##
 ## Walking is the default; holding run runs; holding crouch crouches.
-## Actions: move_left, move_right, jump, run, crouch (see [InputDefaults]).
+## Actions: move_left, move_right, jump, run, crouch, stomp (see [InputDefaults]).
 
 signal fell_out_of_world
+## Hit by a melee blow ([method take_hit]); [member MeleeHit.blocked] if the shield took it.
+signal hit_taken(hit: MeleeHit)
 ## Took off on a jump (not a fall off an edge).
 signal jumped
+## Came down from a stomp at [param at] (feet, global) with [param strength] 0..1 (by how
+## far it fell: [param drop] px since the stomp began).
+signal stomped(at: Vector2, strength: float, drop: float)
+## A stomp began (in the air).
+signal stomp_started
+## A lunge began, toward [param direction] (-1 left, 1 right).
+signal lunged(direction: int)
 
 @export_group("Ground")
 @export var walk_speed: float = 180.0
@@ -43,6 +52,26 @@ signal jumped
 @export_range(0.0, 1.0) var jump_cut: float = 0.45
 @export var air_acceleration: float = 1500.0
 @export var max_fall_speed: float = 1500.0
+@export_group("Stomp")
+## In the air, stomp drives it straight down at stomp_speed (px/s), keeping stomp_side_keep
+## of its sideways speed. Landing emits stomped, its strength from the drop since the stomp
+## began: stomp_min_strength at none, full at stomp_full_drop px.
+@export var stomp_speed: float = 1900.0
+@export_range(0.0, 1.0) var stomp_side_keep: float = 0.25
+@export var stomp_full_drop: float = 300.0
+@export_range(0.0, 1.0) var stomp_min_strength: float = 0.3
+@export_group("Lunge")
+## Double-tapping a move key (within double_tap_time s) dodges that way, forward or back
+## (facing stays on the cursor): a low hop, lunge_speed px/s sideways and lunge_hop px/s
+## up, not steered until it lands (or lunge_time s at most), where it keeps lunge_land_keep
+## of its speed; at most once per lunge_cooldown s. Not while knocked back or crouched.
+@export var lunge_speed: float = 560.0
+@export var lunge_hop: float = 380.0
+@export var lunge_time: float = 0.5
+@export_range(0.0, 1.0) var lunge_land_keep: float = 0.3
+@export var double_tap_time: float = 0.25
+@export var lunge_cooldown: float = 0.45
+@export_group("")
 ## Jump still works this long (s) after running off a ledge.
 @export var coyote_time: float = 0.1
 ## A jump pressed this long (s) before landing still happens.
@@ -58,6 +87,20 @@ signal jumped
 @export var knockback_wall_min_speed: float = 60.0
 @export var knockback_wall_hop: float = 140.0
 
+@export_group("Hit")
+## Share of a blow's knockback distance the character takes (the player: knocked back a
+## bit less than enemies are).
+@export var hit_knockback_scale: float = 0.7
+## A blow taken on the shield: share of its knockback (pushed back, barely lifted) and of its
+## strength for the body's jolt.
+@export var block_knockback_scale: float = 0.35
+@export var block_jolt_scale: float = 0.35
+## A heavy blow on the shield breaks the guard (see PlayerCombat.break_guard): share of its
+## knockback taken (some lift), stun (s), and share of its strength for the jolt.
+@export var guard_break_knockback_scale: float = 0.65
+@export var guard_break_stun: float = 0.3
+@export var guard_break_jolt_scale: float = 0.8
+
 ## How far below this y (global) counts as falling out of the world. Set by the level.
 var kill_y: float = INF
 
@@ -67,6 +110,10 @@ var kill_y: float = INF
 var move_input: float = 0.0
 var wants_run: bool = false
 var wants_crouch: bool = false
+## Stomp pressed this tick (only acts in the air).
+var stomp_pressed: bool = false
+## A lunge asked for this tick: -1 left, 1 right, 0 none (the player: a double tap).
+var lunge_dir: int = 0
 ## Jump pressed this tick; jump still held (releasing early cuts the jump short).
 var jump_pressed: bool = false
 var jump_held: bool = false
@@ -75,6 +122,12 @@ var _coyote: float = 0.0
 var _buffer: float = 0.0
 var _was_on_floor: bool = true
 var _fall_speed: float = 0.0
+var _stomping: bool = false
+var _lunge_left: float = 0.0
+var _lunge_cool: float = 0.0
+var _lunge_side: int = 0
+var _tap_time: Dictionary = {-1: -INF, 1: -INF}  # last press (s) of each move key
+var _stomp_from_y: float = 0.0
 var _bounce_lock: float = 0.0
 var _crouching: bool = false
 ## Time (s) left knocked back: no steering, slower friction.
@@ -120,6 +173,8 @@ func _process(_delta: float) -> void:
 func knock_back(push: Vector2, stun_time: float) -> void:
 	velocity = Vector2(push.x, minf(velocity.y, 0.0) + push.y)
 	_stun = maxf(_stun, stun_time)
+	_stomping = false
+	_lunge_left = 0.0
 	_coyote = 0.0
 	_buffer = 0.0
 
@@ -132,6 +187,22 @@ func knock_back_by(distance: float, lift: float, stun_time: float, strength: flo
 	var speed: float = knockback_speed(distance, lift, stun_time)
 	_knock_strength = clampf(strength, 0.0, 1.0)
 	knock_back(Vector2(speed * signf(distance), -speed * maxf(lift, 0.0)), stun_time)
+
+
+## Mid-lunge, and which way (-1, 1).
+func is_lunging() -> bool:
+	return _lunge_left > 0.0
+
+
+func get_lunge_side() -> int:
+	return _lunge_side
+
+
+## Stops a lunge short (it ran into someone), keeping [param keep] of its speed.
+func end_lunge(keep: float = 0.35) -> void:
+	if _lunge_left > 0.0:
+		_lunge_left = 0.0
+		velocity.x *= keep
 
 
 ## The sideways launch speed (px/s) that knocks this character [param distance] px on flat
@@ -178,6 +249,51 @@ func set_body_size(new_size: float) -> void:
 	_body.position.y = -capsule.height * 0.5
 
 
+## Hit by a melee blow ([MeleeHit]): on a raised shield facing the blow it is blocked
+## (pushed back a little, no hurt); otherwise knocked back (hit_knockback_scale of the
+## blow's), the body reacts and flashes. No health yet. NpcController overrides this.
+func take_hit(hit: MeleeHit) -> void:
+	if _block_hit(hit):
+		hit_taken.emit(hit)
+		return
+	var strength: float = clampf(hit.strength, 0.0, 1.0)
+	knock_back_by(hit.knockback_distance * hit_knockback_scale / maxf(rig.size, 0.5), hit.knockback_lift,
+		lerpf(0.15, 0.35, strength), strength)
+	rig.react_to_hit(hit.direction, hit.strength, hit.point)
+	rig.flash()
+	if _combat != null:
+		_combat.interrupt_windup()  # a blow breaks off a charging heavy wind-up (not quick swings)
+	hit_taken.emit(hit)
+
+
+## If the shield is up and faces the blow: marks it blocked, pushes the character back a
+## little and jolts the body; a heavy blow also breaks the guard (shield down a moment,
+## shoved further back, wind-up broken off). Returns whether it did.
+func _block_hit(hit: MeleeHit) -> bool:
+	if _combat == null or hit.attacker == null or not _combat.blocks_from(hit.attacker.global_position):
+		return false
+	hit.blocked = true
+	hit.point = _combat.get_shield_point()
+	if hit.heavy:
+		# Guard broken: the shield is knocked aside and he is shoved back.
+		hit.guard_broken = true
+		_combat.break_guard(_guard_break_time())
+		_combat.interrupt_windup()
+		knock_back_by(hit.knockback_distance * guard_break_knockback_scale / maxf(rig.size, 0.5),
+			hit.knockback_lift * 0.5, guard_break_stun, hit.strength * 0.6)
+		rig.react_to_hit(hit.direction, hit.strength * guard_break_jolt_scale, hit.point)
+		return true
+	knock_back_by(hit.knockback_distance * block_knockback_scale / maxf(rig.size, 0.5),
+		hit.knockback_lift * 0.25, 0.1, 0.0)
+	rig.react_to_hit(hit.direction, hit.strength * block_jolt_scale, hit.point)
+	return true
+
+
+## How long (s) a broken guard keeps the shield down (NpcController: its definition's).
+func _guard_break_time() -> float:
+	return _combat.guard_break_time
+
+
 ## How far a melee swing is wound up (0..1); see [method PlayerCombat.get_windup].
 func get_windup() -> float:
 	return _combat.get_windup() if _combat != null else 0.0
@@ -198,6 +314,16 @@ func _read_intent() -> void:
 	wants_crouch = Input.is_action_pressed(&"crouch")
 	jump_pressed = Input.is_action_just_pressed(&"jump")
 	jump_held = Input.is_action_pressed(&"jump")
+	stomp_pressed = Input.is_action_just_pressed(&"stomp")
+	lunge_dir = 0
+	var now: float = Time.get_ticks_msec() / 1000.0
+	for side: int in [-1, 1]:
+		if Input.is_action_just_pressed(&"move_left" if side < 0 else &"move_right"):
+			if now - float(_tap_time[side]) <= double_tap_time:
+				lunge_dir = side
+				_tap_time[side] = -INF
+			else:
+				_tap_time[side] = now
 
 
 func _physics_process(delta: float) -> void:
@@ -233,12 +359,33 @@ func _physics_process(delta: float) -> void:
 	elif _bounce_lock > 0.0:
 		# Bouncing off a wall: carried back, not steered.
 		_bounce_lock -= delta
+	elif _lunge_left > 0.0:
+		_lunge_left -= delta  # lunging: carried along, not steered
+	elif _stomping:
+		velocity.x = move_toward(velocity.x, 0.0, air_acceleration * delta)  # straight down
 	else:
 		velocity.x = move_toward(velocity.x, target, rate * delta)
 
 	_update_jump(delta)
+	_lunge_cool = maxf(_lunge_cool - delta, 0.0)
+	if lunge_dir != 0 and _lunge_cool <= 0.0 and _stun <= 0.0 and not _crouching and not _stomping:
+		_lunge_left = lunge_time
+		_lunge_cool = lunge_cooldown
+		_lunge_side = lunge_dir
+		velocity.x = float(lunge_dir) * lunge_speed
+		velocity.y = minf(velocity.y, -lunge_hop)
+		_coyote = 0.0
+		_buffer = 0.0
+		lunged.emit(lunge_dir)
+	# Also while knocked about: in the air, a stomp is always allowed.
+	if stomp_pressed and not is_on_floor() and not _stomping:
+		_stomping = true
+		stomp_started.emit()
+		_stomp_from_y = global_position.y
+		velocity.x *= stomp_side_keep
+		velocity.y = maxf(velocity.y, stomp_speed)
 	_previous_position = global_position
-	velocity.y = minf(velocity.y + gravity * delta, max_fall_speed)
+	velocity.y = minf(velocity.y + gravity * delta, stomp_speed if _stomping else max_fall_speed)
 	if velocity.y > 0.0:
 		_fall_speed = velocity.y
 	var speed_before: float = velocity.x
@@ -248,6 +395,15 @@ func _physics_process(delta: float) -> void:
 	var landed: bool = is_on_floor() and not _was_on_floor
 	if landed:
 		rig.notify_landed(_fall_speed)
+		if _lunge_left > 0.0:
+			_lunge_left = 0.0  # a dodge ends on landing, sliding a little
+			velocity.x *= lunge_land_keep
+		if _stomping:
+			_stomping = false
+			var drop: float = maxf(global_position.y - _stomp_from_y, 0.0)
+			stomped.emit(global_position, lerpf(stomp_min_strength, 1.0, clampf(drop / maxf(stomp_full_drop, 1.0), 0.0, 1.0)), drop)
+	elif _stomping and is_on_floor():
+		_stomping = false
 	_was_on_floor = is_on_floor()
 	if is_on_floor():
 		_fall_speed = 0.0
@@ -255,7 +411,7 @@ func _physics_process(delta: float) -> void:
 
 	rig.velocity = get_real_velocity() if is_on_floor() else velocity
 	rig.on_floor = is_on_floor()
-	rig.crouching = _crouching
+	rig.crouching = _crouching or _stomping  # tucked in for a stomp
 	# Knocked into the air: the rig's knocked-back pose instead of the jump/fall arms.
 	if _stun > 0.0 and not is_on_floor() and _knock_strength > 0.0:
 		rig.knocked = _knock_strength

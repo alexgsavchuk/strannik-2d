@@ -84,8 +84,8 @@ func show_item(item: ItemDefinition, count: int = 1) -> void:
 		_rarity.text = item.get_rarity_name()
 		_rarity.add_theme_color_override(&"font_color", RARITY_COLORS[item.rarity])
 		_type.text = item.get_type_line()
-		_material.text = "Material: %s" % item.material
-		_material.visible = not item.material.is_empty()
+		_material.text = item.get_material_name()
+		_material.visible = item.material != ItemDefinition.ItemMaterial.NONE
 		_description.text = item.description
 		_worth.text = str(item.worth * count)
 		_each.text = "(%d each)" % item.worth

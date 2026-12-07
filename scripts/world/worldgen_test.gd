@@ -15,6 +15,11 @@ extends Node2D
 ## Gold coins scattered over each new world: one cluster per this many columns, each
 ## cluster 1 to max_coin_cluster coins side by side.
 @export var coin: PickupDefinition
+## Smaller silver coins mixed in (2026-12-07): this share of the scattered and dropped
+## coins is silver. A silver coin is worth 1, a gold one 5 (each definition's amount); both
+## add to the gold count.
+@export var silver_coin: PickupDefinition = preload("res://resources/pickups/silver_coin.tres")
+@export_range(0.0, 1.0) var silver_share: float = 0.7
 @export var columns_per_coin_cluster: int = 7
 @export var max_coin_cluster: int = 3
 ## Coins a dead NPC drops stay out of walls: walls within coin_wall_reach (px) either side
@@ -29,6 +34,20 @@ extends Node2D
 ## A cut-off head's neck spurts blood this many times, this far apart (s).
 @export var decapitation_spurts: int = 6
 @export var decapitation_spurt_gap: float = 0.12
+## What a dying NPC held is thrown away from the player: sideways and upward speed
+## (px/s, min/max) and spin (rad/s, min/max, either way). See FallingGear.
+@export var drop_side_speed: Vector2 = Vector2(80.0, 260.0)
+@export var drop_up_speed: Vector2 = Vector2(280.0, 480.0)
+@export var drop_spin: Vector2 = Vector2(5.0, 11.0)
+## A stomp knocks NPCs within this far (px along x; weakest stomp, full stomp) and this
+## far above or below the landing.
+@export var stomp_radius: Vector2 = Vector2(140.0, 300.0)
+@export var stomp_reach_height: float = 120.0
+## A lunge into an NPC shoves it this hard (0..1, see NpcController.shoved_by); the
+## lunge stops short.
+@export_range(0.0, 1.0) var lunge_shove: float = 0.22
+## Chance each NPC a stomp knocks grunts (its hurt sound).
+@export_range(0.0, 1.0) var stomp_grunt_chance: float = 0.5
 
 @onready var _world: GeneratedWorld = $GeneratedWorld
 @onready var _player: PlayerController = $Player
@@ -52,6 +71,11 @@ extends Node2D
 @onready var _haze: BattleHaze = $BattleHaze
 @onready var _player_blood: BloodStains = $PlayerBlood
 @onready var _kill_cam: KillCam = $KillCam
+var _falling_gear: FallingGear
+var _screen_blood: ScreenBlood
+var _bloodlust: Bloodlust
+var _debris: GroundDebris
+var _lunge_hits: Array[Node] = []  # NPCs the current lunge has shoved
 
 var _seed: int = 0
 ## Segments by index (0 = the first, negative to the left): index -> GeneratedWorld.
@@ -77,15 +101,41 @@ func _ready() -> void:
 	_player.fell_out_of_world.connect(_respawn)
 	_npcs.npc_died.connect(_on_npc_died)
 	_npcs.npc_decapitated.connect(_on_npc_decapitated)
+	_npcs.player = _player
+	_falling_gear = FallingGear.new()
+	_falling_gear.name = "FallingGear"
+	_falling_gear.dust = _dust
+	_falling_gear.sounds = _footsteps
+	add_child(_falling_gear)
+	_screen_blood = ScreenBlood.new()
+	_screen_blood.name = "ScreenBlood"
+	add_child(_screen_blood)
+	_bloodlust = Bloodlust.new()
+	_bloodlust.name = "Bloodlust"
+	add_child(_bloodlust)
+	_debris = GroundDebris.new()
+	_debris.name = "GroundDebris"
+	for i: int in 6:
+		_debris.textures.append(load("res://assets/effects/dirt/dirt_%d.png" % (i + 1)))
+	add_child(_debris)
+	_dust.debris = _debris
+	_npcs.npc_hit_landed.connect(func(_npc: NpcController, target: Node2D, hit: MeleeHit) -> void:
+		_on_hit_landed(target, hit))
+	_npcs.npc_swing_started.connect(_on_npc_swing_started)
+	_npcs.npc_aggroed.connect(func(_npc: NpcController, _target: Node2D) -> void: _music.notify_hit())
 	_pickups.collected.connect(_on_pickup_collected)
 	_dust.watch(_player.rig)
 	_player_blood.track(_player.rig)
 	_footsteps.watch(_player.rig)
 	_player.jumped.connect(func() -> void: _footsteps.play_jump(_player.global_position))
+	_player.stomped.connect(_on_player_stomped)
+	_player.lunged.connect(_on_player_lunged)
+	_player.stomp_started.connect(func() -> void: _footsteps.play_jump(_player.global_position))
 	_hover.interacted.connect(_on_interacted)
 	_game_hud.loot.visibility_changed.connect(func() -> void:
 		if not _game_hud.loot.visible:
 			_hover.set_selected(null))
+	_game_hud.loot.closing_started.connect(func() -> void: _hover.set_selected(null))
 	_loot_rng.randomize()
 	_game_hud.bind(_player.get_node(^"Inventory"))
 	var combat: PlayerCombat = _player.get_node_or_null(^"Combat")
@@ -114,7 +164,7 @@ func _on_interacted(target: Node2D) -> void:
 		_take(target)
 		return
 	# Clicking the open thing again takes everything in it ("Click to loot all").
-	if _game_hud.loot.visible and _game_hud.loot.get_source() == target and _loot.has(target) 			and not (_loot[target] as Inventory).is_empty():
+	if _game_hud.loot.is_open() and _game_hud.loot.get_source() == target and _loot.has(target) 			and not (_loot[target] as Inventory).is_empty():
 		_game_hud.take_all_loot()
 		return
 	if not _loot.has(target):
@@ -127,7 +177,7 @@ func _on_interacted(target: Node2D) -> void:
 		contents.changed.connect(mark_empty)
 		mark_empty.call()
 	_game_hud.toggle_loot(str(target.get_meta(&"interact_name", "")), target, _player, _loot[target])
-	_hover.set_selected(target if _game_hud.loot.visible else null, _game_hud.loot)
+	_hover.set_selected(target if _game_hud.loot.is_open() else null, _game_hud.loot)
 
 
 ## Picks up a thing lying in the world (its "pickup_item" metadata) into the backpack, if
@@ -150,28 +200,124 @@ func _random_seed() -> int:
 	return randi_range(1, 999999)
 
 
-## A sword hit something: the impact burst, a cloud of dust off the body, blood (drops,
-## a splat, stains where it lands; on the player; the battle haze), the splat sound (and
-## sometimes a grunt), maybe a slow-motion kill cam, a
-## camera pop; it starts (or keeps up) the combat music.
+## A sword hit something (the player's on an NPC, or an NPC's on the player): the impact
+## burst, a cloud of dust off the body, blood (drops, a splat, stains where it lands; on the
+## player; the battle haze), the splat sound (and sometimes a grunt), a damage number (on
+## something with health), maybe a slow-motion kill cam, a camera pop; it starts (or keeps
+## up) the combat music. A blow on a shield: see _on_blow_blocked.
 func _on_hit_landed(target: Node2D, hit: MeleeHit) -> void:
+	if hit.blocked:
+		_on_blow_blocked(target, hit)
+		return
 	_impacts.spawn(hit.point, hit.direction, hit.strength, (target as CanvasItem).z_index)
 	var target_rig: CanvasItem = target.get(&"rig") as CanvasItem
 	var draw_z: int = target.z_index + (target_rig.z_index if target_rig != null else 0)
 	_dust.puff_hit(hit.point, hit.direction, hit.strength, draw_z)
 	_blood.bleed(hit.point, hit.direction, hit.strength, draw_z, target.z_index)
 	_haze.add_blow(hit.point, hit.strength)
-	_player_blood.add_blow(hit.strength)
+	if target == _player:
+		_player_blood.add_hurt(hit.strength)  # much bloodier from blows taken
+		_screen_blood.flash(hit.strength)
+		_bloodlust.notify_combat()
+	else:
+		_player_blood.add_blow(hit.strength)
+		_bloodlust.add_hit(hit.strength)  # NPCs don't hit each other: the player's blow
 	_combat_audio.play_hit(hit.point, hit.strength)
 	_combat_audio.play_grunt(hit.point)
 	_music.notify_hit()
-	_damage_numbers.spawn(hit.point + Vector2(0.0, -10.0), hit.damage, hit.heavy, hit.direction)
-	# Sometimes a charged kill amid a lot of blood plays in slow motion, zoomed in.
 	var health: Variant = target.get(&"health")
-	if hit.heavy and health != null and float(health) <= 0.0:
+	if health != null:
+		_damage_numbers.spawn(hit.point + Vector2(0.0, -10.0), hit.damage, hit.heavy, hit.direction)
+	# Sometimes a charged kill amid a lot of blood plays in slow motion, zoomed in.
+	if hit.heavy and health != null and float(health) <= 0.0 and hit.attacker == _player:
 		_kill_cam.on_kill(hit.point, true)
 	# A pop like the swing's: a quick hit's size, a heavy one by its strength.
 	_camera.zoom_pop(hit.strength if hit.heavy else _camera.pop_quick_share)
+
+
+## A blow stopped by a shield: sparks off the shield (a smaller burst), a little dust, the
+## block sound, a small camera pop. No blood, no damage. A heavy blow that broke the guard:
+## the full burst, more dust, a heavy hit's camera pop.
+func _on_blow_blocked(target: Node2D, hit: MeleeHit) -> void:
+	var target_rig: CanvasItem = target.get(&"rig") as CanvasItem
+	var draw_z: int = target.z_index + (target_rig.z_index if target_rig != null else 0)
+	var share: float = 1.0 if hit.guard_broken else 0.6
+	_impacts.spawn(hit.point, hit.direction, hit.strength * share, (target as CanvasItem).z_index)
+	_dust.puff_hit(hit.point, hit.direction, hit.strength * (0.8 if hit.guard_broken else 0.4), draw_z)
+	_combat_audio.play_block(hit.point, hit.strength)
+	_music.notify_hit()
+	_bloodlust.notify_combat()
+	_camera.zoom_pop(hit.strength if hit.guard_broken else _camera.pop_quick_share * 0.6)
+
+
+## An NPC's swing: its sound, if it is near the player (heard like his own).
+## The player came down from a stomp: a big dust cloud, a thud, the view pops (zoom_pop),
+## and NPCs near enough are knocked away (harder the stronger the stomp and the closer).
+func _on_player_stomped(at: Vector2, strength: float, drop: float) -> void:
+	var draw_z: int = _player.z_index + _player.rig.z_index
+	_dust.puff_stomp(at, strength, draw_z, drop)
+	_dust.puff_impact(at, Vector2.UP, strength, draw_z + 5)
+	_footsteps.play_stomp(at, strength)
+	_camera.zoom_pop(strength)  # the same pop as a heavy hit's, by the stomp's strength
+	var radius: float = lerpf(stomp_radius.x, stomp_radius.y, strength)
+	for child: Node in _npcs.get_children():
+		var npc: NpcController = child as NpcController
+		if npc == null or not npc.is_physics_processing():
+			continue
+		var offset: Vector2 = npc.global_position - at
+		if absf(offset.y) > stomp_reach_height or absf(offset.x) > radius:
+			continue
+		npc.shoved_by(at, strength * (1.0 - 0.6 * absf(offset.x) / radius), _player)
+		if randf() < stomp_grunt_chance:
+			_combat_audio.play_grunt_now(npc.global_position + Vector2(0.0, -110.0))
+
+
+## The player dodged (a lunge: a low sideways hop): a kick of dust (and dirt) behind his
+## feet and the jump sound. The landing makes its own dust and thud.
+func _on_player_lunged(direction: int) -> void:
+	_lunge_hits.clear()
+	if not _player.is_on_floor():
+		return
+	var at: Vector2 = _player.global_position
+	var draw_z: int = _player.z_index + _player.rig.z_index
+	_dust.puff_impact(at - Vector2(float(direction) * 12.0, 0.0), Vector2(-float(direction) * 0.8, -1.0), 0.55, draw_z)
+	_footsteps.play_jump(at)
+
+
+## While the player lunges, an NPC he runs into is shoved away once, and the lunge stops short.
+func _check_lunge() -> void:
+	if not _player.is_lunging():
+		return
+	var side: float = float(_player.get_lunge_side())
+	var at: Vector2 = _player.global_position
+	for child: Node in _npcs.get_children():
+		var npc: NpcController = child as NpcController
+		if npc == null or not npc.is_physics_processing() or _lunge_hits.has(npc):
+			continue
+		var dx: float = npc.global_position.x - at.x
+		if absf(npc.global_position.y - at.y) > 100.0 or absf(dx) > 70.0 or (dx * side < 0.0 and absf(dx) > 25.0):
+			continue
+		_lunge_hits.append(npc)
+		npc.shoved_by(at - Vector2(side * 40.0, 0.0), lunge_shove, _player)
+		_combat_audio.play_grunt(npc.global_position + Vector2(0.0, -110.0))
+		_dust.puff_hit(npc.global_position + Vector2(-side * 14.0, -80.0), Vector2(side, 0.0), 0.4, npc.z_index + npc.rig.z_index)
+		_camera.zoom_pop(_camera.pop_quick_share * 0.5)
+		_player.end_lunge()
+
+
+## Combat music stays on while an NPC is fighting the player (closing in counts, not only blows).
+func _keep_combat_music() -> void:
+	for child: Node in _npcs.get_children():
+		var npc: NpcController = child as NpcController
+		if npc != null and npc.is_physics_processing() and npc.get_target() == _player:
+			_music.notify_hit()
+			return
+
+
+func _on_npc_swing_started(npc: NpcController, heavy: bool) -> void:
+	if npc.global_position.distance_to(_player.global_position) < 1400.0:
+		_combat_audio.play_swing(npc.global_position + Vector2(0.0, -90.0 * npc.rig.size), heavy)
+	_music.notify_swing()
 
 
 func _on_swing_started(_weapon: MeleeWeapon, heavy: bool) -> void:
@@ -206,6 +352,8 @@ func _start_world(world_seed: int) -> void:
 	_npcs.clear()
 	_blood.clear()
 	_haze.clear()
+	_bloodlust.clear()
+	_debris.clear()
 	_loot.clear()
 	_world.position = Vector2.ZERO
 	_world.generate(_segment_seed(0))
@@ -221,9 +369,11 @@ func _physics_process(_delta: float) -> void:
 	if _world.layout == null:
 		return
 	var x: float = _player.global_position.x
+	_check_lunge()
 	if Engine.get_physics_frames() % 20 == 0:
 		_npcs.wake_near(x)
 		_pickups.wake_near(x)
+		_keep_combat_music()
 	if _building:
 		return
 	var ahead: float = stream_ahead_columns * 64.0
@@ -317,10 +467,27 @@ func _on_npc_decapitated(npc: NpcController) -> void:
 		await get_tree().create_timer(decapitation_spurt_gap).timeout
 
 
+## A dying NPC lets go of what it held: each item is thrown up and away from the player,
+## spinning, and falls, bounces and fades (FallingGear).
+func _drop_held(npc: NpcController) -> void:
+	var combat: PlayerCombat = npc.get_node_or_null(^"Combat") as PlayerCombat
+	if combat == null or _falling_gear == null:
+		return
+	var away: float = signf(npc.global_position.x - _player.global_position.x)
+	if away == 0.0:
+		away = 1.0
+	for item: Dictionary in combat.release_held():
+		var velocity := Vector2(away * randf_range(drop_side_speed.x, drop_side_speed.y) + randf_range(-60.0, 60.0),
+			-randf_range(drop_up_speed.x, drop_up_speed.y))
+		_falling_gear.drop(item.texture, item.transform, int(item.z), velocity,
+			randf_range(drop_spin.x, drop_spin.y) * (1.0 if randf() < 0.5 else -1.0))
+
+
 ## A dead NPC may drop coins (its definition's chance and count): they pop out of the body
 ## and come to rest on the ground under them, never into a wall: they fly away from a wall
 ## close on one side, and bounce off walls within reach (see coin_wall_reach).
 func _on_npc_died(npc: NpcController) -> void:
+	_drop_held(npc)
 	var definition: NpcDefinition = npc.definition
 	if definition != null and definition.xp > 0:
 		var chest: Node2D = npc.rig.find_child("Torso", true, false) as Node2D
@@ -349,7 +516,7 @@ func _on_npc_died(npc: NpcController) -> void:
 		if away != 0.0:
 			side = away * (absf(side) + randf_range(0.3, 0.8))
 		var x: float = clampf(from.x + randf_range(-8.0, 8.0), limits.x, limits.y)
-		var pickup: Pickup = _pickups.spawn(coin, Vector2(x, from.y), npc.z_index + 5)
+		var pickup: Pickup = _pickups.spawn(_pick_coin(), Vector2(x, from.y), npc.z_index + 5)
 		pickup.pop(randf_range(380.0, 520.0), clampf(side * 70.0, -110.0, 110.0), limits)
 
 
@@ -396,14 +563,20 @@ func _scatter_coins(segment: GeneratedWorld, clear_column: int) -> void:
 		var count: int = rng.randi_range(1, maxi(max_coin_cluster, 1))
 		for i: int in count:
 			var offset := Vector2((float(i) - float(count - 1) * 0.5) * 30.0, 0.0)
-			_pickups.spawn(coin, (spot.position as Vector2) + offset, int(spot.stand_z) + 5)
+			_pickups.spawn(_pick_coin(), (spot.position as Vector2) + offset, int(spot.stand_z) + 5)
 
 
 func _on_pickup_collected(definition: PickupDefinition, amount: int) -> void:
-	if definition.id == &"gold":
+	# Coins: their amount is their worth in gold (silver 1, gold 5).
+	if definition.id == &"gold" or definition.id == &"silver":
 		_gold += amount
 		_game_hud.set_gold(_gold)
 		_update_info()
+
+
+## A gold coin, or silver_share of the time a silver one.
+func _pick_coin() -> PickupDefinition:
+	return silver_coin if silver_coin != null and randf() < silver_share else coin
 
 
 func _update_info() -> void:

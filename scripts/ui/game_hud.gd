@@ -23,6 +23,7 @@ extends CanvasLayer
 @onready var equipment: EquipmentPanel = $Equipment
 @onready var backpack: BackpackPanel = $Backpack
 @onready var loot: LootPanel = $Loot
+@onready var quick_bar: QuickBar = $QuickBar
 @onready var tooltip: ItemTooltip = $Tooltip
 
 var _panels: Array[HudPanel] = []
@@ -85,7 +86,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(_delta: float) -> void:
-	if loot.visible and loot.had_items and not _hand.is_holding() and loot.get_contents() != null 			and loot.get_contents().is_empty():
+	if loot.is_open() and loot.had_items and not _hand.is_holding() and loot.get_contents() != null 			and loot.get_contents().is_empty():
 		close_panel(loot)
 	var slot: ItemSlot = _hovered_slot if is_instance_valid(_hovered_slot) else null
 	if slot == null or slot.stack == null or not slot.is_visible_in_tree() or _hand.is_holding():
@@ -102,6 +103,7 @@ func bind(inventory: PlayerInventory) -> void:
 	inventory.equipment_changed.connect(_refresh_inventory)
 	inventory.backpack_changed.connect(_refresh_inventory)
 	_refresh_inventory()
+	quick_bar.bind(inventory, inventory.combat)
 
 
 func _refresh_inventory() -> void:
@@ -137,7 +139,9 @@ func _slot_at(point: Vector2) -> ItemSlot:
 
 
 func _on_item_moved(from: int, to: int) -> void:
-	if from == ItemSlot.Kind.LOOT or to == ItemSlot.Kind.EQUIPMENT:
+	# Taking loot, and anything into or out of the equipment or the quick belt.
+	var worn: Array[int] = [ItemSlot.Kind.EQUIPMENT, ItemSlot.Kind.QUICK]
+	if from == ItemSlot.Kind.LOOT or from in worn or to in worn:
 		play_item_sound()
 
 
@@ -171,14 +175,14 @@ func _on_slot_hover_changed(slot: ItemSlot, inside: bool) -> void:
 
 
 func toggle_panel(panel: HudPanel) -> void:
-	if panel.visible:
+	if panel.is_open():
 		close_panel(panel)
 	else:
 		open_panel(panel)
 
 
 func open_panel(panel: HudPanel) -> void:
-	panel.visible = true
+	panel.open()
 	_place(panel, panel.position if panel.placed else _home(panel))
 	panel.placed = true
 
@@ -186,14 +190,14 @@ func open_panel(panel: HudPanel) -> void:
 func close_panel(panel: HudPanel) -> void:
 	if panel.closable:
 		_hand.cancel()
-		panel.visible = false
+		panel.close()
 
 
 ## Closes every open closable panel; returns how many.
 func close_all() -> int:
 	var closed: int = 0
 	for panel: HudPanel in _panels:
-		if panel.visible and panel.closable:
+		if panel.is_open() and panel.closable:
 			close_panel(panel)
 			closed += 1
 	return closed
@@ -202,7 +206,7 @@ func close_all() -> int:
 ## Opens the loot panel on [param contents] of [param source] (or closes it, if it's
 ## already showing it).
 func toggle_loot(source_name: String, source: Node2D, looter: Node2D, contents: Inventory) -> void:
-	if loot.visible and loot.get_source() == source:
+	if loot.is_open() and loot.get_source() == source:
 		close_panel(loot)
 		return
 	loot.show_source(source_name, source, looter, contents)
@@ -236,6 +240,7 @@ func _take_all_loot() -> void:
 
 func set_gold(amount: int) -> void:
 	backpack.set_gold(amount)
+
 
 
 func set_level(level: int) -> void:

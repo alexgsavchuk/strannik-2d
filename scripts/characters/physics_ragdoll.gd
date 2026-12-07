@@ -20,8 +20,10 @@ extends Node2D
 ## [b]Ground:[/b] once per tick, each capsule is sampled as up to three circles; the
 ## engine's shape queries find the surface each circle touches (or is about to), as a
 ## contact plane. Every substep pushes the circles out of those planes, with static and
-## sliding friction. Crates and surfaces of other depths are excluded; one-way surfaces
-## (mesa tops) only hold a part coming from above.
+## sliding friction. Crates are excluded; one-way surfaces (mesa tops, of any depth, as for
+## the living) only hold a part coming from above. Its draw depth follows what it lies on
+## ([signal depth_changed]): onto a mesa top or off one, it goes behind or in front of the
+## trees as a living body would.
 ##
 ## [b]Hand-off:[/b] each part starts exactly at its bone, with the bone's motion over the
 ## last tick (HumanoidRig.get_bone_motion). Every tick each bone is set to its part's
@@ -35,6 +37,16 @@ extends Node2D
 ## Add as a child of the character (it sets itself top_level) and call [method start].
 
 signal settled
+## Most of the body has lain on a surface of another draw depth ("stand_z" metadata, 0
+## for none) for DEPTH_SETTLE s: the owner moves it there (fading, like the living).
+signal depth_changed(depth: int)
+
+## How long (s) the body must lie on another depth before it moves there (no flicker
+## while sliding over an edge).
+const DEPTH_SETTLE: float = 0.08
+## How far (px) below a one-way top a part's bottom may have been at the start of the tick
+## and still be held by it (more: it was inside or below, not landing on it).
+const ONE_WAY_SLACK: float = 3.0
 
 ## Simulating ragdolls, oldest first (for the max_active cap).
 static var _active: Array[PhysicsRagdoll] = []
@@ -100,6 +112,13 @@ var _total_mass: float = 0.0
 var _exclude: Array[RID] = []
 var _facing: float = 1.0
 var _depth: int = 0
+var _depth_candidate: int = 0
+## Per part: the one-way top ("collider:shape") it is passing through, or "".
+var _passing := PackedStringArray()
+## One-way bodies (mesa tiers, by RID) the body died standing inside: the whole body passes
+## through them until its root rises above their top.
+var _inside: Dictionary = {}
+var _depth_candidate_time: float = 0.0
 var _time: float = 0.0
 var _first_contact: float = -1.0
 var _still_time: float = 0.0
@@ -158,6 +177,7 @@ func start(body_rig: HumanoidRig, ragdoll_settings: RagdollSettings, depth: int,
 		_ground_linear_damp.append(-1.0)
 		_ground_angular_damp.append(-1.0)
 		_stop_speed.append(0.0)
+		_passing.append("")
 		_offsets.append(Transform2D(angle, center).affine_inverse() * pose)
 		_grounded.append(0)
 		_sleep.append(0.0)
@@ -175,6 +195,7 @@ func start(body_rig: HumanoidRig, ragdoll_settings: RagdollSettings, depth: int,
 		_start_velocities.append(_v[b])
 	_make_joints()
 	_exclude_other_surfaces()
+	_find_mesas_inside()
 	_raise_front_leg()
 	rig.frozen = true
 	_active.append(self)
@@ -311,8 +332,8 @@ func _make_joints() -> void:
 		_range_half[b] = (_ranges[b].y - _ranges[b].x) * 0.5
 
 
-## Crates (one-way, no depth of their own) and surfaces of another depth near the body are
-## left out of the contact queries.
+## Crates (one-way, no depth of their own) near the body are left out of the contact
+## queries. (Surfaces of other depths count, like for the living, since 2026-12-07.)
 func _exclude_other_surfaces() -> void:
 	var area := RectangleShape2D.new()
 	area.size = Vector2(2400.0, 2400.0)
@@ -325,8 +346,7 @@ func _exclude_other_surfaces() -> void:
 		if other == null or _exclude.has(other.get_rid()):
 			continue
 		var crate: bool = not other.has_meta(&"stand_z") and _is_one_way(other, int(result.shape))
-		var other_depth: bool = other.has_meta(&"stand_z") and int(other.get_meta(&"stand_z")) != _depth
-		if crate or other_depth:
+		if crate:
 			_exclude.append(other.get_rid())
 	_query.shape = _circle
 	_query.collision_mask = settings.collision_mask
@@ -419,6 +439,7 @@ func _find_contacts(delta: float) -> void:
 	_c_offset.clear()
 	_c_plane.clear()
 	_c_normal.clear()
+	var lying_on: Dictionary = {}  # stand_z -> body parts touching a floor of that depth
 	for b: int in _x.size():
 		var half_inner: float = maxf(_half[b] - _radius[b], 0.0)
 		var offsets: Array[float] = [0.0]
@@ -429,19 +450,12 @@ func _find_contacts(delta: float) -> void:
 		var touching: bool = false
 		for offset: float in offsets:
 			var center: Vector2 = _x[b] + Vector2.from_angle(_a[b]) * offset
-			_query.transform = Transform2D(0.0, center)
-			var info: Dictionary = _space.get_rest_info(_query)
+			var info: Dictionary = _contact_at(b, center, delta)
 			if info.is_empty():
 				continue
 			var normal: Vector2 = info.normal
 			var point: Vector2 = info.point
-			if normal == Vector2.ZERO:
-				continue
-			# One-way surfaces (mesa tops) only hold a part coming down onto them.
 			var other: CollisionObject2D = instance_from_id(int(info.collider_id)) as CollisionObject2D
-			if other != null and _is_one_way(other, int(info.shape)):
-				if normal.y > -0.5 or center.y - _radius[b] > point.y + 2.0:
-					continue
 			_c_part.append(b)
 			_c_offset.append(offset)
 			_c_plane.append(point)
@@ -449,6 +463,9 @@ func _find_contacts(delta: float) -> void:
 			_check_impact(_c_part.size() - 1)
 			if (center - point).dot(normal) <= _radius[b] + settings.contact_margin:
 				touching = true
+				if normal.y < -0.5 and _stop_speed[b] <= 0.0:  # a floor, under an attached part
+					var stand: int = int(other.get_meta(&"stand_z", 0)) if other != null else 0
+					lying_on[stand] = int(lying_on.get(stand, 0)) + 1
 		if touching and _grounded[b] == 0:
 			_grounded[b] = 1
 		# The body has landed when anything but its lower legs touches the ground (a standing
@@ -456,6 +473,98 @@ func _find_contacts(delta: float) -> void:
 		if touching and _first_contact < 0.0 and not String(_bones[b].name).begins_with("Shin") \
 				and not String(_bones[b].name).begins_with("Foot"):
 			_first_contact = _time
+	_update_depth(lying_on, delta)
+
+
+## The surface part [param b]'s circle at [param center] touches or will reach this tick
+## (get_rest_info), or {} if none counts. One-way surfaces (mesa tops) only hold a part
+## coming down onto them from above, as for the living: one already cutting through the top
+## (a body that died standing in a mesa, whose top crosses it) or rising from under it
+## passes, or it would be shoved up out of it and fly. A query only returns one surface, so
+## when it finds a top the part passes, it asks again without that mesa (the ground beneath).
+func _contact_at(b: int, center: Vector2, delta: float) -> Dictionary:
+	_query.transform = Transform2D(0.0, center)
+	var info: Dictionary = _space.get_rest_info(_query)
+	if not info.is_empty() and _passes_one_way(b, center, delta, info):
+		_query.exclude = _exclude + [info.rid]
+		info = _space.get_rest_info(_query)
+		_query.exclude = _exclude
+		if not info.is_empty() and _passes_one_way(b, center, delta, info):
+			return {}
+	if info.is_empty() or (info.normal as Vector2) == Vector2.ZERO:
+		return {}
+	return info
+
+
+## Whether contact [param info] is a one-way top part [param b] doesn't land on (see
+## _contact_at). A part found inside a top keeps passing through it (even if its joints drag
+## it up close under the surface) until it is wholly above it.
+func _passes_one_way(b: int, center: Vector2, delta: float, info: Dictionary) -> bool:
+	var other: CollisionObject2D = instance_from_id(int(info.collider_id)) as CollisionObject2D
+	if other == null or not _is_one_way(other, int(info.shape)):
+		return false
+	var point: Vector2 = info.point
+	if _inside.has(info.rid):
+		# Died inside this mesa: passes until the root (hips) is above its top here.
+		if _x[0].y + _radius[0] > point.y:
+			return true
+		_inside.erase(info.rid)
+	if (info.normal as Vector2).y > -0.5 or center.y - _radius[b] > point.y + 2.0:
+		return true
+	var key: String = "%d:%d" % [int(info.collider_id), int(info.shape)]
+	var sunk: float = center.y + _radius[b] - point.y
+	if _passing[b] == key:
+		if sunk > 0.0:
+			return true
+		_passing[b] = ""
+		return false
+	if sunk - _v[b].y * delta > settings.contact_margin + ONE_WAY_SLACK:
+		# Its bottom was below the top at the start of this tick: it came from inside or below.
+		_passing[b] = key
+		return true
+	return false
+
+
+## The mesas (one-way bodies) whose top cuts through the body as it starts: a part sunk
+## into a one-way top (not resting on it). The living walk through mesas, so a body dying
+## in one falls through it rather than hanging on it by its head or shoulders.
+func _find_mesas_inside() -> void:
+	for b: int in _x.size():
+		var half_inner: float = maxf(_half[b] - _radius[b], 0.0)
+		for offset: float in [-half_inner, 0.0, half_inner]:
+			var center: Vector2 = _x[b] + Vector2.from_angle(_a[b]) * offset
+			_circle.radius = _radius[b]
+			_query.transform = Transform2D(0.0, center)
+			for hit: Dictionary in _space.intersect_shape(_query, 8):
+				var other: CollisionObject2D = hit.collider as CollisionObject2D
+				if other == null or not _is_one_way(other, int(hit.shape)) or _inside.has(hit.rid):
+					continue
+				var top: Dictionary = _space.get_rest_info(_query)
+				# Resting on the top (the feet of a body standing on the mesa) doesn't count.
+				var surface_y: float = (top.point as Vector2).y if not top.is_empty() and top.rid == hit.rid else center.y
+				if center.y + _radius[b] - surface_y > settings.contact_margin + ONE_WAY_SLACK:
+					_inside[hit.rid] = true
+
+
+## Moves the body to the depth most of its parts lie on, once that has held DEPTH_SETTLE s.
+func _update_depth(lying_on: Dictionary, delta: float) -> void:
+	var best: int = _depth
+	var best_count: int = 0
+	for stand: int in lying_on:
+		if int(lying_on[stand]) > best_count:
+			best = stand
+			best_count = int(lying_on[stand])
+	if best == _depth:
+		_depth_candidate_time = 0.0
+		return
+	if best != _depth_candidate:
+		_depth_candidate = best
+		_depth_candidate_time = 0.0
+	_depth_candidate_time += delta
+	if _depth_candidate_time >= DEPTH_SETTLE:
+		_depth = best
+		_depth_candidate_time = 0.0
+		depth_changed.emit(_depth)
 
 
 ## A part slamming into the surface of contact [param index] (fast enough, not too soon
