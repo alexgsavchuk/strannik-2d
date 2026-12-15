@@ -1,4 +1,4 @@
-lsot lclass_name DamageNumbers
+class_name DamageNumbers
 extends Node2D
 ## Red floating damage numbers ([method spawn]), "−25": each is thrown off where a hit
 ## landed like the impact sparks (mostly back toward the attacker, some the way the hit
