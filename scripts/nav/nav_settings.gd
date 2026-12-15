@@ -30,8 +30,11 @@ extends Resource
 @export_range(0.0, 1.0) var merge_white: float = 1.0
 ## How far in from the top and bottom of the world's bounds (px) the soul can fly (the
 ## level sets top_limit and bottom_limit from these).
-@export var fly_top_margin: float = 650.0
-@export var fly_bottom_margin: float = 1150.0
+@export var fly_top_margin: float = 450.0
+@export var fly_bottom_margin: float = 950.0
+## Near those limits it slows smoothly instead of stopping dead: its speed toward one is
+## at most fly_edge_ease × its distance from it (px/s per px), so it eases in.
+@export var fly_edge_ease: float = 2.5
 ## How strong it shows (the shader's alpha) and how bright (its tint is Nav's hue, as the
 ## souls of the slain), and its soft aura (strength 0..1, reach px; Nav's hue, paler).
 @export_range(0.0, 1.0) var soul_alpha: float = 0.65
@@ -68,6 +71,13 @@ extends Resource
 ## The player's soul, once it stops, floats back upright (rather than idle_tilt toward
 ## the cursor), turning at upright_turn (1/s): slowly.
 @export var upright_turn: float = 1.2
+## The cursor right by the soul: within aim_dead_zone px of its middle it doesn't turn or
+## tilt toward it, and the pull grows smoothly out to aim_full px (so tiny moves near it
+## don't swing it about); it turns to face the cursor's side only once the cursor is
+## face_margin px to that side.
+@export var aim_dead_zone: float = 90.0
+@export var aim_full: float = 220.0
+@export var face_margin: float = 40.0
 ## How far the chest and head lead a turn (share of what is still left to turn).
 @export var chest_lead: float = 0.35
 @export var head_lead: float = 0.5
@@ -86,8 +96,8 @@ extends Resource
 @export_range(0.0, 1.0) var living_mottle: float = 0.35
 ## They flicker gently all the time: each one's strength drops by up to living_flicker,
 ## unevenly, at living_flicker_speed (× the wave's base rates, about 1-3 Hz at 1).
-@export_range(0.0, 1.0) var living_flicker: float = 0.35
-@export var living_flicker_speed: float = 0.45
+@export_range(0.0, 1.0) var living_flicker: float = 0.6
+@export var living_flicker_speed: float = 0.7
 
 @export_group("Souls of the slain")
 ## Whether they appear at all (off for now, while the place itself is tuned).
@@ -219,11 +229,6 @@ extends Resource
 @export var body_mote_life: float = 2.2
 @export var body_mote_speed: Vector2 = Vector2(15.0, 45.0)
 @export var body_mote_size: Vector2 = Vector2(0.25, 0.5)
-## The words over it while it is on screen ("Return to your body", dots appearing one by
-## one as on a reload), how far above its middle (px), and their size (world px).
-@export var body_text: String = "Enter your body"
 ## The words by the pointer's arrow, before the distance (always, while the body is off
 ## screen).
 @export var hint_text: String = "Return to your body"
-@export var body_text_height: float = 120.0
-@export var body_text_size: int = 13

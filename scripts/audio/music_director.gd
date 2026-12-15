@@ -26,6 +26,10 @@ extends Node
 ## [member nav_music] plays: from its start, fading in over [member nav_fade_in] s while
 ## everything else fades out (combat ends; no owls or crickets). Off, it fades out and the
 ## day/night track comes back.
+##
+## [b]Silent:[/b] [method set_silent] fades every track out (over a given time), e.g. with
+## the fade to black at death or to white leaving Nav; let go, the music comes back
+## (the day/night track over a given time, e.g. as the screen clears).
 
 @export var day_night: DayNight
 ## Night sounds wait for this point of the cycle ([method DayNight.get_progress]: 1 is
@@ -102,6 +106,8 @@ var _combat: Track
 var _nav: Track
 var _nav_on: bool = false
 var _silent: bool = false
+var _silent_fade: float = 2.0  # time (s) tracks take to fade out while silent
+var _return_fade: float = -1.0  # the day/night track's fade-in after silence (-1: crossfade_time)
 var _owl: AudioStreamPlayer
 var _crickets: Track
 var _crickets_timer: float = INF  # until the next stretch starts
@@ -166,17 +172,23 @@ func set_nav(on: bool) -> void:
 			_nav.level = 0.0
 
 
-## Silent (fading every track out, e.g. while the player comes back from the dead) until
-## set off again.
-func set_silent(on: bool) -> void:
+## Silent (fading every track out over [param fade_time] s; -1: nav_fade_out) until set
+## off again. Off, [param fade_time] is how long the day/night track takes to come back
+## (-1: crossfade_time).
+func set_silent(on: bool, fade_time: float = -1.0) -> void:
 	_silent = on
+	if on:
+		_silent_fade = fade_time if fade_time >= 0.0 else nav_fade_out
+		_return_fade = -1.0
+	else:
+		_return_fade = fade_time
 
 
 func _process(delta: float) -> void:
 	_clock += delta
 	if _silent:
 		for track: Track in [_day, _night, _combat, _crickets, _nav]:
-			_fade(track, 0.0, nav_fade_out)
+			_fade(track, 0.0, _silent_fade)
 			_update(track, delta)
 		return
 	if _in_combat and _clock - _last_action >= combat_timeout:
@@ -201,8 +213,11 @@ func _process(delta: float) -> void:
 	else:
 		_fade(_combat, 0.0, combat_fade_out)
 		# Back from combat, the day/night track returns as the combat music fades out.
-		_fade(ambient, 1.0, combat_fade_out if _combat.level > 0.0 else crossfade_time)
+		var back: float = _return_fade if _return_fade >= 0.0 else crossfade_time
+		_fade(ambient, 1.0, combat_fade_out if _combat.level > 0.0 else back)
 		_fade(other, 0.0, crossfade_time)
+		if ambient.level >= 1.0:
+			_return_fade = -1.0
 	var dark: bool = night and day_night.get_progress() >= dark_progress
 	_update_crickets(delta, dark, combat_on)
 	for track: Track in [_day, _night, _combat, _crickets, _nav]:

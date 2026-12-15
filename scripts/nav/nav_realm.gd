@@ -16,6 +16,9 @@ extends Node
 ## The level decides what happens around it (fades, the living world hidden, streaming
 ## around [method get_soul_position]); this only runs Nav. Tuning: [NavSettings].
 
+## The soul began to be drawn into the body: [param time] s until [signal returned] (the
+## screen whitens meanwhile).
+signal merging(time: float)
 ## The soul reached the body at [param at] (global).
 signal returned(at: Vector2)
 ## The souls dragged it down: the run is over.
@@ -474,6 +477,7 @@ func _start_merge() -> void:
 	_merge_time = 0.0
 	_merge_from = _soul.position
 	_soul.facing = _body_rig.facing  # the shape it takes faces the body's way
+	merging.emit(settings.merge_time)
 	for shade: Dictionary in _shades:
 		if shade.state == State.GRAB:
 			shade.state = State.DAZED
@@ -563,8 +567,6 @@ func _process(delta: float) -> void:
 	_motes.stir(to_screen * _soul_center(), to_screen.basis_xform(_soul.velocity), settings.stir_radius,
 		settings.stir_share, delta)
 	_pointer.point_at(to_screen * _body_at, distance, _body_screen_rect(to_screen))
-	_pointer.label_at(to_screen * (_body_at - Vector2(0.0, settings.body_text_height)), settings.body_text,
-		roundi(float(settings.body_text_size) * to_screen.get_scale().x))
 	# Held: darker as the life drains, lighter as it refills.
 	_grip_effect = lerpf(_grip_effect, 1.0 - _life, 1.0 - exp(-4.0 * delta))
 	_post_layer.visible = _grip_effect > 0.002
@@ -800,6 +802,13 @@ func _move_soul(delta: float, holding: int) -> void:
 		_life = maxf(_life - delta / maxf(s.grip_life_time, 0.01), 0.0)
 	else:
 		_life = minf(_life + delta * s.grip_life_recover, 1.0)
+	# Nearing the top or bottom limit it slows smoothly (its speed toward one shrinks with
+	# the distance), so it eases up to it rather than stopping dead.
+	var y: float = _soul.position.y
+	if _velocity.y < 0.0:
+		_velocity.y = maxf(_velocity.y, -maxf(y - top_limit, 0.0) * s.fly_edge_ease)
+	elif _velocity.y > 0.0:
+		_velocity.y = minf(_velocity.y, maxf(bottom_limit - y, 0.0) * s.fly_edge_ease)
 	var at: Vector2 = _soul.position + _velocity * delta
 	_soul.velocity = _velocity
 	# It keeps within the world's height (eased back if it is below it).
@@ -814,10 +823,16 @@ func _move_soul(delta: float, holding: int) -> void:
 ## The player's soul swims toward the mouse (see _swim): it faces the cursor's side and
 ## points its head at it.
 func _swim_player(delta: float) -> void:
-	var to_cursor: Vector2 = _cursor() - _soul_center()
-	if absf(to_cursor.x) > 12.0:
+	var s: NavSettings = settings
+	# From its middle as if upright: the rotated middle would move as it turns toward the
+	# cursor, and turn it again (a jitter with the cursor near).
+	var middle: Vector2 = _soul.global_position + Vector2(0.0, lerpf(_soul.top, _soul.bottom, 0.4) * absf(_soul.global_scale.y))
+	var to_cursor: Vector2 = _cursor() - middle
+	var distance: float = to_cursor.length()
+	if absf(to_cursor.x) > s.face_margin and distance > s.aim_dead_zone:
 		_soul.facing = 1 if to_cursor.x > 0.0 else -1
-	_swim(_soul, _swim_state, to_cursor, _velocity.length(), delta, true)
+	var pull: float = smoothstep(s.aim_dead_zone, s.aim_full, distance)
+	_swim(_soul, _swim_state, to_cursor, _velocity.length(), delta, true, pull)
 
 
 static func _new_swim() -> Dictionary:
@@ -828,16 +843,17 @@ static func _new_swim() -> Dictionary:
 ## [param toward] (fully while moving, idle_tilt of the way while hovering), the chest and
 ## head leading the turn, the legs and arms following more slowly; moving, its chest and
 ## head sway (the legs only trail). [param state]: its own (see _new_swim); [param speed]
-## px/s. Set its facing first.
+## px/s. [param aim_pull] (0..1): how much it turns toward [param toward] at all. Set its
+## facing first.
 func _swim(body: GhostBody, state: Dictionary, toward: Vector2, speed: float, delta: float,
-		upright_when_still: bool = false) -> void:
+		upright_when_still: bool = false, aim_pull: float = 1.0) -> void:
 	var s: NavSettings = settings
 	var moving: float = clampf(speed / maxf(s.fly_speed, 1.0), 0.0, 1.0)
 	var fast: float = clampf(speed / maxf(s.fly_speed, 1.0), 0.0, 1.6)
 	# The rotation that points its head (local up) along toward.
 	var aim: float = wrapf(toward.angle() + PI * 0.5, -PI, PI) if toward.length() > 30.0 else 0.0
 	var idle: float = 0.0 if upright_when_still else s.idle_tilt
-	var target: float = aim * lerpf(idle, 1.0, moving)
+	var target: float = aim * lerpf(idle, 1.0, moving) * aim_pull
 	# (Stopping, the player's soul floats back upright slowly.)
 	var turn: float = lerpf(s.upright_turn, s.body_turn, moving) if upright_when_still else s.body_turn
 	var heading: float = lerp_angle(float(state.heading), target, 1.0 - exp(-turn * delta))

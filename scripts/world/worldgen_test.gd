@@ -126,8 +126,8 @@ extends Node2D
 @export var nav_hour: float = 12.0
 ## Back in the body: the white (Nav's merge) flashes away over return_flash s, he gets up
 ## over get_up_time s and draws his weapons, his heart beats return_beats times
-## return_beat_gap s apart (from return_beat_db, return_beat_fade dB quieter each), and
-## then the world's music comes back.
+## return_beat_gap s apart (from return_beat_db, return_beat_fade dB quieter each), while
+## the world's music fades back in over return_music_fade s.
 ## The view starts in return_tint (Nav's blue) and fades to its own colours over
 ## return_tint_time s. NPCs leave him alone until return_spare s after he is up.
 @export var return_flash: float = 0.5
@@ -139,6 +139,8 @@ extends Node2D
 @export var return_beat_gap: float = 0.85
 @export var return_beat_db: float = 2.0
 @export var return_beat_fade: float = 4.0
+## Back in the body, the world's music fades in over this long (s) as the white clears.
+@export var return_music_fade: float = 1.6
 
 @export_group("Testing")
 ## Testing Nav: the run starts dead, in Nav at the spawn point, with the body
@@ -271,6 +273,7 @@ func _ready() -> void:
 	if sky_clouds != null:
 		_nav.cloud_textures = sky_clouds.textures
 	add_child(_nav)
+	_nav.merging.connect(func(time: float) -> void: _music.set_silent(true, time))  # Nav's music fades with the white
 	_nav.returned.connect(_on_nav_returned)
 	_nav.lost.connect(_on_nav_lost)
 	_base_max_health = _player.max_health
@@ -775,12 +778,14 @@ func _on_player_died() -> void:
 	await get_tree().create_timer(death_wait if _nav_start == null else 0.2).timeout
 	var tween: Tween = create_tween()
 	tween.tween_property(_fade, ^"color:a", 1.0, death_fade_out)
+	_music.set_silent(true, death_fade_out)  # the world's music goes with the light
 	await tween.finished
 	if _player.is_dead():  # (a new world may have revived him meanwhile)
 		if soul.is_empty():
 			_respawn()
 		else:
 			await _enter_nav(soul)
+	_music.set_silent(false)  # Nav's music starts (or, respawned, the world's comes back)
 	tween = create_tween()
 	tween.tween_property(_fade, ^"color:a", 0.0, death_fade_in)
 	if _nav.active:
@@ -904,11 +909,13 @@ func _surface_y(x: float, fallback: float) -> float:
 func _on_nav_returned(at: Vector2) -> void:
 	# Nav has whitened the screen: the fade takes the white over, Nav goes, and he is up.
 	_fade.color = Color(1.0, 1.0, 1.0, 1.0)
-	_music.set_silent(true)
+	_music.set_silent(true)  # (already, if Nav's music faded with the merge)
 	_quiet_region = true  # no "Entering ..." coming back
 	_game_hud.region_title.clear_banner()  # nor Nav's name, if still up
 	_leave_nav()
 	_slain.clear()
+	# The world's music comes back as the screen clears (over the blue's fade).
+	_music.set_silent(false, return_music_fade)
 	if _player.is_dead():
 		_player.spare_time = return_spare
 		_player.revive(_ground_below(at), _player.get_depth(), get_up_time)
@@ -924,8 +931,7 @@ func _on_nav_returned(at: Vector2) -> void:
 	var fading: Tween = create_tween()
 	fading.tween_property(tint, ^"shader_parameter/strength", 0.0, return_tint_time).set_trans(Tween.TRANS_SINE)
 	fading.tween_callback(func() -> void: _return_tint_layer.visible = false)
-	await _beat_heart()
-	_music.set_silent(false)
+	_beat_heart()
 
 
 ## The layer for the return's blue (layer 6: over the world and the screen filters at 3-5,
