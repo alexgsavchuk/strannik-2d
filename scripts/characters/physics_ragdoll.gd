@@ -123,6 +123,7 @@ var _time: float = 0.0
 var _first_contact: float = -1.0
 var _still_time: float = 0.0
 var _frozen: bool = false
+var _end_time: float = 0.0  # a kick (see [method kick]) keeps it simulating until then
 var _start_velocities: Array[Vector2] = []
 var _space: PhysicsDirectSpaceState2D
 var _circle := CircleShape2D.new()
@@ -300,6 +301,31 @@ func freeze_now() -> void:
 	settled.emit()
 
 
+## Jolted (a stomp nearby): every part gets [param push] (px/s, varied a little) and a
+## little spin; a body at rest wakes up and simulates until it settles again.
+func kick(push: Vector2) -> void:
+	if _x.is_empty():
+		return
+	for b: int in _x.size():
+		_v[b] += push * randf_range(0.8, 1.2)
+		_w[b] += randf_range(-2.5, 2.5)
+		_sleep[b] = 0.0
+	_still_time = 0.0
+	_end_time = _time + 2.5
+	if _frozen:
+		_frozen = false
+		_active.append(self)
+		if _active.size() > maxi(settings.max_active, 1):
+			var oldest: PhysicsRagdoll = _active[0]
+			if is_instance_valid(oldest) and oldest != self:
+				oldest.freeze_now()
+
+
+## Where the body is (its hip part's middle).
+func get_center() -> Vector2:
+	return _x[0] if not _x.is_empty() else global_position
+
+
 func is_frozen() -> bool:
 	return _frozen
 
@@ -428,7 +454,7 @@ func _physics_process(delta: float) -> void:
 			slow = false
 			break
 	_still_time = _still_time + delta if slow and _first_contact >= 0.0 else 0.0
-	if _still_time >= settings.rest_hold or _time >= settings.max_time:
+	if _still_time >= settings.rest_hold or _time >= maxf(settings.max_time, _end_time):
 		freeze_now()
 
 
@@ -480,7 +506,8 @@ func _find_contacts(delta: float) -> void:
 ## (get_rest_info), or {} if none counts. One-way surfaces (mesa tops) only hold a part
 ## coming down onto them from above, as for the living: one already cutting through the top
 ## (a body that died standing in a mesa, whose top crosses it) or rising from under it
-## passes, or it would be shoved up out of it and fly. A query only returns one surface, so
+## passes, and so does any part once the hips are below that top (no hanging off a ledge
+## by a hand or foot), or it would be shoved up out of it and fly. A query only returns one surface, so
 ## when it finds a top the part passes, it asks again without that mesa (the ground beneath).
 func _contact_at(b: int, center: Vector2, delta: float) -> Dictionary:
 	_query.transform = Transform2D(0.0, center)
@@ -510,6 +537,10 @@ func _passes_one_way(b: int, center: Vector2, delta: float, info: Dictionary) ->
 			return true
 		_inside.erase(info.rid)
 	if (info.normal as Vector2).y > -0.5 or center.y - _radius[b] > point.y + 2.0:
+		return true
+	# Once the hips are below this top, it holds nothing of the body: a hand or foot caught
+	# on a higher mesa's edge must not hang the body from it (it falls on past).
+	if b != 0 and _x[0].y - _radius[0] > point.y + 2.0:
 		return true
 	var key: String = "%d:%d" % [int(info.collider_id), int(info.shape)]
 	var sunk: float = center.y + _radius[b] - point.y

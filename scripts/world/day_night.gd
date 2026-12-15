@@ -48,6 +48,47 @@ func get_phase() -> StringName:
 	return _phase
 
 
+## The time of day in words: Dawn, Morning, High Noon, Afternoon, Late Afternoon, Evening,
+## Dusk or Night (dawn, dusk and night are the phases; the day between is split by hour).
+func get_period_name() -> String:
+	match _phase:
+		DAWN:
+			return "Dawn"
+		DUSK:
+			return "Dusk"
+		NIGHT:
+			return "Night"
+	var hour: float = get_hour()
+	if hour < 11.0:
+		return "Morning"
+	if hour < 13.0:
+		return "High Noon"
+	if hour < 15.0:
+		return "Afternoon"
+	if hour < 16.5:
+		return "Late Afternoon"
+	return "Evening"
+
+
+## The hour as "2 PM" (12-hour; midnight is 12 AM, noon 12 PM).
+func get_hour_text() -> String:
+	var hour: int = floori(get_hour()) % 24
+	var shown: int = hour % 12
+	if shown == 0:
+		shown = 12
+	return "%d %s" % [shown, "AM" if hour < 12 else "PM"]
+
+
+## Clock time as "2:05 PM" (12-hour, AM/PM; midnight is 12:00 AM, noon 12:00 PM).
+func get_time_text() -> String:
+	var minutes: int = floori(get_hour() * 60.0) % (24 * 60)
+	var hour: int = minutes / 60
+	var shown: int = hour % 12
+	if shown == 0:
+		shown = 12
+	return "%d:%02d %s" % [shown, minutes % 60, "AM" if hour < 12 else "PM"]
+
+
 func _set_time(seconds: float) -> void:
 	_time = fposmod(seconds, settings.cycle_seconds())
 	var phase: StringName = _find_phase()

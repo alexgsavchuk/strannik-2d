@@ -2,11 +2,11 @@
 
 [ext_resource type="Script" uid="uid://bt8fanmdngsqb" path="res://scripts/items/loot_table.gd" id="1"]
 [ext_resource type="Script" uid="uid://dnutnwaw27en7" path="res://scripts/items/item_amount.gd" id="2"]
-[ext_resource type="Resource" path="res://resources/items/red_gem.tres" id="3"]
-[ext_resource type="Resource" path="res://resources/items/green_gem.tres" id="4"]
-[ext_resource type="Resource" path="res://resources/items/iron_rounds_9mm.tres" id="5"]
-[ext_resource type="Resource" path="res://resources/items/belt_sash_red.tres" id="6"]
-[ext_resource type="Resource" path="res://resources/items/belt_sash_green.tres" id="7"]
+[ext_resource type="Resource" uid="uid://cyumioa8g4kuf" path="res://resources/items/red_gem.tres" id="3"]
+[ext_resource type="Resource" uid="uid://c2vyi4mna7d05" path="res://resources/items/green_gem.tres" id="4"]
+[ext_resource type="Resource" uid="uid://bkogcrv6qd5l0" path="res://resources/items/iron_rounds_9mm.tres" id="5"]
+[ext_resource type="Resource" uid="uid://cqyy3r1vt8vch" path="res://resources/items/belt_sash_red.tres" id="6"]
+[ext_resource type="Resource" uid="uid://c7qnl3kwtmokt" path="res://resources/items/belt_sash_green.tres" id="7"]
 
 [sub_resource type="Resource" id="red_gem"]
 script = ExtResource("2")

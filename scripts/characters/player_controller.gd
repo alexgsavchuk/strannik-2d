@@ -11,6 +11,12 @@ extends CharacterBody2D
 signal fell_out_of_world
 ## Hit by a melee blow ([method take_hit]); [member MeleeHit.blocked] if the shield took it.
 signal hit_taken(hit: MeleeHit)
+## The player's health changed (a blow, or [method revive]). NPCs report theirs differently.
+signal health_changed(health: float, max_health: float)
+## The player's health ran out: he goes limp as a ragdoll (see [method revive]).
+signal player_died
+## Revived with a get-up (see [method revive]): he is standing and his own again.
+signal got_up
 ## Took off on a jump (not a fall off an edge).
 signal jumped
 ## Came down from a stomp at [param at] (feet, global) with [param strength] 0..1 (by how
@@ -87,10 +93,19 @@ signal lunged(direction: int)
 @export var knockback_wall_min_speed: float = 60.0
 @export var knockback_wall_hop: float = 140.0
 
+## Collision safe margin (px; Godot's default 0.08): see _ready.
+@export var collision_margin: float = 0.5
+
 @export_group("Hit")
+## Dying (the player; NPCs too, see NpcController) goes limp as a physics ragdoll tuned by these.
+@export var ragdoll_settings: RagdollSettings = preload("res://resources/characters/ragdoll_settings.tres")
 ## Share of a blow's knockback distance the character takes (the player: knocked back a
 ## bit less than enemies are).
 @export var hit_knockback_scale: float = 0.7
+## Hit while walking or running on the ground: not knocked back but slowed. His speed drops
+## to this share of itself (a weak blow, a full one) and climbs back over the stun time the
+## blow would have knocked him back for.
+@export var moving_hit_slow: Vector2 = Vector2(0.55, 0.25)
 ## A blow taken on the shield: share of its knockback (pushed back, barely lifted) and of its
 ## strength for the body's jolt.
 @export var block_knockback_scale: float = 0.35
@@ -132,6 +147,11 @@ var _bounce_lock: float = 0.0
 var _crouching: bool = false
 ## Time (s) left knocked back: no steering, slower friction.
 var _stun: float = 0.0
+## A hit taken on the move (see moving_hit_slow): time left, its length and the share of
+## speed kept at its start.
+var _hit_slow: float = 0.0
+var _hit_slow_length: float = 0.0
+var _hit_slow_keep: float = 1.0
 ## Extra shift (px) of the drawn rig from the body (e.g. a fallen body lying on the ground).
 var rig_offset: Vector2 = Vector2.ZERO
 ## Strength (0..1) of the hit that knocked it back: how hard the rig's knocked-back pose is.
@@ -145,6 +165,23 @@ var _size: float = 1.0
 @onready var _body: CollisionShape2D = $Body
 @onready var _combat: PlayerCombat = get_node_or_null(^"Combat")
 var _depth: DepthFade
+## Health (NPCs set theirs from their definition; the player starts full at 100).
+var max_health: float = 100.0
+var health: float = 100.0
+## The player's ragdoll while he lies dead, and his bones' poses from just before it.
+var _death_ragdoll: PhysicsRagdoll = null
+var _pose_before_death: Dictionary = {}
+var _layer_before_death: int = 0
+## Getting up (see [method revive]): time left and in all (s), each bone's local transform
+## as it lay and standing, and what he held, drawn once up.
+var _get_up_left: float = 0.0
+var _get_up_time: float = 0.0
+var _get_up_from: Dictionary = {}  # Bone2D -> Transform2D
+var _get_up_to: Dictionary = {}
+var _get_up_draw: Array[HandItem] = []
+## After getting up: how long (s) NPCs still leave him alone (see [method is_spared]).
+var spare_time: float = 1.0
+var _spared_left: float = 0.0
 
 
 func _ready() -> void:
@@ -154,6 +191,12 @@ func _ready() -> void:
 	_stand_height = (_body.shape as CapsuleShape2D).height
 	_previous_position = global_position
 	rig.gravity = gravity
+	# Slopes don't eat speed (see _move): the move along a slope is as long as on the flat.
+	floor_constant_speed = true
+	# Far from the origin (the endless world) 32-bit positions get coarse (0.03 px at
+	# x 330 000), and with Godot's 0.08 px margin the ground contact snags: running lost up
+	# to half its speed out there. 0.5 px keeps it smooth to x 1 000 000 and beyond.
+	safe_margin = collision_margin
 	_depth = DepthFade.new()
 	_depth.name = "DepthFade"
 	add_child(_depth)
@@ -165,6 +208,21 @@ func _ready() -> void:
 # the character and the camera that follows him glide instead of stepping.
 func _process(_delta: float) -> void:
 	rig.position = get_visual_position() - global_position + rig_offset
+
+
+## move_and_slide, keeping the sideways speed on slopes and uneven ground: on the floor
+## the move is stretched by 1 / cos(slope), so with floor_constant_speed (the move's length
+## along the floor kept) it covers as much ground sideways as on the flat, uphill and
+## downhill. The stretch is taken back off the velocity afterwards.
+func _move() -> void:
+	var stretch: float = 1.0
+	if is_on_floor() and velocity.x != 0.0:
+		var level: float = absf(get_floor_normal().y)  # cos of the slope
+		if level > 0.5 and level < 0.999:
+			stretch = 1.0 / level
+	velocity.x *= stretch
+	move_and_slide()
+	velocity.x /= stretch
 
 
 ## Shoves the character: its velocity becomes [param push] (px/s; y < 0 lifts it off the
@@ -251,19 +309,43 @@ func set_body_size(new_size: float) -> void:
 
 ## Hit by a melee blow ([MeleeHit]): on a raised shield facing the blow it is blocked
 ## (pushed back a little, no hurt); otherwise knocked back (hit_knockback_scale of the
-## blow's), the body reacts and flashes. No health yet. NpcController overrides this.
+## blow's), the body reacts and flashes, and it loses the blow's damage; at 0 it dies (see
+## [method _die_as_player]). NpcController overrides this.
 func take_hit(hit: MeleeHit) -> void:
+	if is_dead():
+		return
 	if _block_hit(hit):
 		hit_taken.emit(hit)
 		return
 	var strength: float = clampf(hit.strength, 0.0, 1.0)
-	knock_back_by(hit.knockback_distance * hit_knockback_scale / maxf(rig.size, 0.5), hit.knockback_lift,
-		lerpf(0.15, 0.35, strength), strength)
+	health = maxf(health - float(hit.damage), 0.0)
+	health_changed.emit(health, max_health)
+	if health <= 0.0:
+		rig.flash()
+		hit_taken.emit(hit)
+		_die_as_player(hit)
+		return
+	var stun_time: float = lerpf(0.15, 0.35, strength)
+	if move_input != 0.0 and is_on_floor() and _stun <= 0.0:
+		_slow_down(stun_time, strength)  # on the move: slowed, not stopped
+	else:
+		knock_back_by(hit.knockback_distance * hit_knockback_scale / maxf(rig.size, 0.5),
+			hit.knockback_lift, stun_time, strength)
 	rig.react_to_hit(hit.direction, hit.strength, hit.point)
 	rig.flash()
 	if _combat != null:
 		_combat.interrupt_windup()  # a blow breaks off a charging heavy wind-up (not quick swings)
 	hit_taken.emit(hit)
+
+
+## A hit taken while walking or running: his speed drops at once to a share of itself
+## ([member moving_hit_slow] by [param strength]) and climbs back over [param duration] s.
+func _slow_down(duration: float, strength: float) -> void:
+	_hit_slow_keep = lerpf(moving_hit_slow.x, moving_hit_slow.y, strength)
+	_hit_slow_length = maxf(duration, 0.01)
+	_hit_slow = _hit_slow_length
+	velocity.x *= _hit_slow_keep
+	_lunge_left = 0.0
 
 
 ## If the shield is up and faces the blow: marks it blocked, pushes the character back a
@@ -292,6 +374,158 @@ func _block_hit(hit: MeleeHit) -> bool:
 ## How long (s) a broken guard keeps the shield down (NpcController: its definition's).
 func _guard_break_time() -> float:
 	return _combat.guard_break_time
+
+
+## Whether the player is lying dead (see [method revive]). NpcController has its own.
+func is_dead() -> bool:
+	return _death_ragdoll != null
+
+
+## Health gone: no more input, physics or hits; his arms go limp with the body (what he
+## holds stays in his hands) and the body is thrown along the killing blow.
+func _die_as_player(hit: MeleeHit) -> void:
+	_pose_before_death.clear()
+	for bone: Node in rig.find_children("*", "Bone2D", true, false):
+		_pose_before_death[bone] = (bone as Bone2D).transform
+	set_physics_process(false)
+	_layer_before_death = collision_layer
+	collision_layer = 0
+	velocity = Vector2.ZERO
+	_previous_position = global_position
+	if _combat != null:
+		_combat.cancel_attack()
+		_combat.block_held = false
+		_combat.process_mode = Node.PROCESS_MODE_DISABLED
+	var speed: float = knockback_speed(hit.knockback_distance / maxf(rig.size, 0.5), hit.knockback_lift, 0.3)
+	var push := Vector2(speed * signf(hit.knockback_distance), -speed * maxf(hit.knockback_lift, 0.0))
+	var ragdoll := PhysicsRagdoll.new()
+	ragdoll.name = "PhysicsRagdoll"
+	add_child(ragdoll)
+	ragdoll.start(rig, ragdoll_settings, _depth.get_depth(),
+		RagdollHit.make(hit.point, push, RagdollHit.Kind.HEAVY if hit.heavy else RagdollHit.Kind.MELEE))
+	ragdoll.depth_changed.connect(_depth.set_depth)
+	_death_ragdoll = ragdoll
+	player_died.emit()
+
+
+## Heals [param amount] (not past max_health; nothing while dead).
+func heal(amount: float) -> void:
+	if is_dead() or health >= max_health or amount <= 0.0:
+		return
+	health = minf(health + amount, max_health)
+	health_changed.emit(health, max_health)
+
+
+## Health back to full (a level-up).
+func heal_full() -> void:
+	if is_dead():
+		return
+	health = max_health
+	health_changed.emit(health, max_health)
+
+
+## Where his body lies while he is dead (the ragdoll's middle; else his position).
+func get_body_center() -> Vector2:
+	return _death_ragdoll.get_center() if _death_ragdoll != null else global_position
+
+
+## The depth (draw plane) he is at, or his body lies at (see DepthFade).
+func get_depth() -> int:
+	return _depth.get_depth()
+
+
+## Back to life at [param point] with full health: the ragdoll is dropped and the body
+## takes its pose from before it died. [param depth]: the plane he stands in (0 the front;
+## e.g. the depth his body lay at, getting up where he fell). [param get_up_time] > 0: he
+## gets up from how his body lay over that long (each bone easing from its lying pose to
+## its standing one, the body staying where it lay to start with; no control meanwhile),
+## his hands empty, then draws what he held when he died and emits [signal got_up].
+func revive(point: Vector2, depth: int = 0, get_up_time: float = 0.0) -> void:
+	var lying: Dictionary = {}  # Bone2D -> global transform, as the ragdoll left it
+	if get_up_time > 0.0 and _death_ragdoll != null:
+		for bone: Variant in _pose_before_death:
+			if is_instance_valid(bone):
+				lying[bone] = (bone as Bone2D).global_transform
+	if _death_ragdoll != null:
+		_death_ragdoll.queue_free()
+		_death_ragdoll = null
+	for bone: Variant in _pose_before_death:
+		if is_instance_valid(bone):
+			(bone as Bone2D).transform = _pose_before_death[bone]
+	_pose_before_death.clear()
+	rig.frozen = false
+	rig.modulate.a = 1.0
+	if _layer_before_death != 0:
+		collision_layer = _layer_before_death
+	set_physics_process(true)
+	if _combat != null:
+		_combat.process_mode = Node.PROCESS_MODE_INHERIT
+	_stun = 0.0
+	health = max_health
+	health_changed.emit(health, max_health)
+	spawn_at(point)
+	if depth != 0:
+		_depth.set_depth(depth)
+	_get_up_left = 0.0
+	if lying.is_empty():
+		return
+	# Each bone's lying pose relative to its parent as it lay (the root's to the skeleton
+	# where he now stands, so the body starts exactly where it lay).
+	_get_up_from.clear()
+	_get_up_to.clear()
+	for bone: Bone2D in lying:
+		var parent: Node2D = bone.get_parent() as Node2D
+		var parent_global: Transform2D = lying[parent] if lying.has(parent) else parent.global_transform
+		_get_up_from[bone] = parent_global.affine_inverse() * (lying[bone] as Transform2D)
+		_get_up_to[bone] = bone.transform
+	_get_up_draw.clear()
+	if _combat != null:
+		for hand: HandItem.Hand in [HandItem.Hand.MAIN, HandItem.Hand.OFF]:
+			var item: HandItem = _combat.get_held(hand)
+			if item != null:
+				_get_up_draw.append(item)
+		_combat.release_held()
+		_combat.process_mode = Node.PROCESS_MODE_DISABLED
+	rig.frozen = true
+	_get_up_time = get_up_time
+	_get_up_left = get_up_time
+	_pose_get_up(0.0)
+
+
+## Whether NPCs leave him alone: dead, getting up, or up for less than spare_time s.
+func is_spared() -> bool:
+	return is_dead() or _get_up_left > 0.0 or _spared_left > 0.0
+
+
+## Whether he is still getting up (see [method revive]).
+func is_getting_up() -> bool:
+	return _get_up_left > 0.0
+
+
+func _pose_get_up(t: float) -> void:
+	var e: float = smoothstep(0.0, 1.0, t)
+	for bone: Variant in _get_up_from:
+		if not is_instance_valid(bone):
+			continue
+		var from: Transform2D = _get_up_from[bone]
+		var to: Transform2D = _get_up_to[bone]
+		(bone as Bone2D).transform = Transform2D(lerp_angle(from.get_rotation(), to.get_rotation(), e),
+			to.get_scale(), to.get_skew(), from.origin.lerp(to.origin, e))
+
+
+func _finish_get_up() -> void:
+	_get_up_left = 0.0
+	_pose_get_up(1.0)
+	_get_up_from.clear()
+	_get_up_to.clear()
+	rig.frozen = false
+	if _combat != null:
+		_combat.process_mode = Node.PROCESS_MODE_INHERIT
+		for item: HandItem in _get_up_draw:
+			_combat.draw(item)
+	_get_up_draw.clear()
+	_spared_left = spare_time
+	got_up.emit()
 
 
 ## How far a melee swing is wound up (0..1); see [method PlayerCombat.get_windup].
@@ -327,6 +561,17 @@ func _read_intent() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_spared_left = maxf(_spared_left - delta, 0.0)
+	if _get_up_left > 0.0:
+		# Getting up: no control, standing where he gets up.
+		_get_up_left -= delta
+		velocity = Vector2.ZERO
+		_previous_position = global_position
+		if _get_up_left <= 0.0:
+			_finish_get_up()
+		else:
+			_pose_get_up(1.0 - _get_up_left / maxf(_get_up_time, 0.001))
+		return
 	_read_intent()
 	var look: Vector2 = get_look_point()
 	var input: float = move_input
@@ -343,6 +588,13 @@ func _physics_process(delta: float) -> void:
 			target_speed = run_speed
 		else:
 			target_speed = walk_speed
+		if _combat != null:
+			target_speed *= _combat.get_move_scale()  # slower while aiming a gun
+	if _hit_slow > 0.0:
+		# Hit on the move: the speed he may reach climbs back from the slowed share.
+		_hit_slow = maxf(_hit_slow - delta, 0.0)
+		var recovered: float = 1.0 - _hit_slow / _hit_slow_length
+		target_speed *= lerpf(_hit_slow_keep, 1.0, recovered * recovered)
 	var target: float = input * target_speed
 	var rate: float
 	if is_on_floor():
@@ -389,7 +641,7 @@ func _physics_process(delta: float) -> void:
 	if velocity.y > 0.0:
 		_fall_speed = velocity.y
 	var speed_before: float = velocity.x
-	move_and_slide()
+	_move()
 	_check_wall_bounce(speed_before)
 
 	var landed: bool = is_on_floor() and not _was_on_floor
@@ -401,7 +653,10 @@ func _physics_process(delta: float) -> void:
 		if _stomping:
 			_stomping = false
 			var drop: float = maxf(global_position.y - _stomp_from_y, 0.0)
-			stomped.emit(global_position, lerpf(stomp_min_strength, 1.0, clampf(drop / maxf(stomp_full_drop, 1.0), 0.0, 1.0)), drop)
+			var strength: float = lerpf(stomp_min_strength, 1.0, clampf(drop / maxf(stomp_full_drop, 1.0), 0.0, 1.0))
+			stomped.emit(global_position, strength, drop)
+			# The body springs: squashes down, then stretches back up (no hop).
+			rig.notify_stomped(strength)
 	elif _stomping and is_on_floor():
 		_stomping = false
 	_was_on_floor = is_on_floor()
@@ -502,6 +757,11 @@ func _update_jump(delta: float) -> void:
 
 
 ## Global point the character faces and looks at: the mouse cursor.
+## How far into a steady gun aim (0..1); the camera looks further ahead with it.
+func get_aim_reach() -> float:
+	return _combat.get_aim_reach() if _combat != null else 0.0
+
+
 func get_look_point() -> Vector2:
 	return get_global_mouse_position()
 

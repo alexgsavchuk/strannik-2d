@@ -1,4 +1,4 @@
-[gd_scene load_steps=19 format=3]
+[gd_scene load_steps=21 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/game_hud.gd" id="1"]
 [ext_resource type="AudioStream" uid="uid://ckxq27g547vn6" path="res://assets/audio/ui/item_equip.wav" id="ie"]
@@ -18,6 +18,8 @@
 [ext_resource type="Texture2D" path="res://assets/ui/hud/gold_icon.png" id="15"]
 [ext_resource type="Script" path="res://scripts/ui/quick_bar.gd" id="16"]
 [ext_resource type="Texture2D" path="res://assets/ui/hud/quick_bar.png" id="17"]
+[ext_resource type="Script" path="res://scripts/ui/minimap_panel.gd" id="18"]
+[ext_resource type="Texture2D" path="res://assets/ui/hud/minimap_frame.png" id="19"]
 
 [node name="GameHud" type="CanvasLayer"]
 layer = 11
@@ -55,7 +57,17 @@ script = ExtResource("16")
 closable = false
 start_open = true
 home_corner = Vector2(0.5, 1)
+fixed = true
 title_band = 19.0
+
+[node name="Minimap" type="TextureRect" parent="."]
+texture = ExtResource("19")
+script = ExtResource("18")
+closable = false
+start_open = true
+home_corner = Vector2(1, 0)
+fixed = true
+title_band = 0.0
 
 [node name="Loot" type="TextureRect" parent="."]
 texture = ExtResource("9")

@@ -19,6 +19,29 @@ extends Resource
 @export var scale: float = 1.0
 ## Height (px) of the pickup's center above the ground it rests on.
 @export var rest_height: float = 14.0
+## Rocking gently from side to side on its base while it lies on the ground (0 = none):
+## the swing either way (degrees) and its speed (rad/s).
+@export var rock_angle: float = 0.0
+@export var rock_speed: float = 2.0
+
+@export_group("Lifetime")
+## Seconds it lies in the world before it vanishes (0 = it stays). For the last
+## flicker_time s it flickers, quicker toward the end (flicker_rate: blinks per s at the
+## start and at the end), at flicker_low of its strength between blinks.
+@export var lifetime: float = 0.0
+@export var flicker_time: float = 4.0
+@export var flicker_rate: Vector2 = Vector2(3.0, 10.0)
+@export_range(0.0, 1.0) var flicker_low: float = 0.15
+
+@export_group("Rising dots")
+## Little dots drifting up off it, like a level-up's (0 = none): how many are out at once,
+## their colour, size (scale of an 8 px dot, min and max), lifetime (s) and rise speed
+## (px/s, min and max).
+@export var rise_dots: int = 0
+@export var rise_dot_color: Color = Color(1.0, 0.97, 0.88)
+@export var rise_dot_scale: Vector2 = Vector2(0.25, 0.45)
+@export var rise_dot_life: float = 1.3
+@export var rise_dot_speed: Vector2 = Vector2(15.0, 40.0)
 
 @export_group("Glow")
 ## Faint halo around the pickup: color (alpha = strength), radius (px), pulse.
@@ -55,6 +78,9 @@ extends Resource
 @export var collect_flash_scale: float = 0.7
 @export var collect_flash_time: float = 0.2
 @export var collect_flash_spin: Vector2 = Vector2(4.0, 9.0)
+## Tints of the flash and of the little sparks (white = the textures' own colours).
+@export var collect_flash_color: Color = Color.WHITE
+@export var collect_spark_color: Color = Color.WHITE
 ## A soft gold glow that blooms and fades where the pickup was: color (alpha =
 ## strength), radius (px) and time (s); plus a brief light flash (energy, radius px).
 @export var collect_glow_color: Color = Color(1.0, 0.78, 0.3, 0.75)

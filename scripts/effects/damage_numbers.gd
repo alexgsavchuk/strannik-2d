@@ -1,10 +1,15 @@
-class_name DamageNumbers
+lsot lclass_name DamageNumbers
 extends Node2D
 ## Red floating damage numbers ([method spawn]), "−25": each is thrown off where a hit
 ## landed like the impact sparks (mostly back toward the attacker, some the way the hit
 ## drives), arcs up and falls with gravity, and fades. A little bigger for heavy hits.
-## Also XP popups ([method spawn_xp]), "+25 XP" in light blue, rising gently out of a body.
-## All drawn by this one node (above the world), at most [member max_count] at once (the
+## Also XP popups ([method spawn_xp]), "+25 XP" in light blue, rising gently out of a body
+## (and health gained, [method spawn_heal], "+20 HP" in red, the same way),
+## and "+1 Green Sash" over things collected ([method spawn_collected]: shoots up, stops,
+## holds, fades).
+## All drawn by this one node, on its own canvas layer ([member collected_layer], following
+## the camera): they're UI, so they sit over the overlays (haze, rain, vignette, colour
+## filter, grain) and the world's tint doesn't dull them. At most [member max_count] at once (the
 ## oldest is dropped).
 
 @export var font: Font
@@ -35,13 +40,43 @@ extends Node2D
 @export_range(0.0, 1.0) var xp_rise_end: float = 0.25
 @export var xp_life: float = 1.4
 @export_range(0.0, 1.0) var xp_fade_from: float = 0.55
+## Health gained ([method spawn_heal]): "+20 HP", rising like the XP popups, in these colours.
+@export var heal_color: Color = Color(1.0, 0.3, 0.3)
+@export var heal_outline_color: Color = Color(0.12, 0.01, 0.01, 0.9)
 
-var _numbers: Array[Dictionary] = []  # {text, position, velocity, age, size, xp}
+@export_group("Collected")
+## Pure white.
+@export var collected_color: Color = Color.WHITE
+## The canvas layer every number is drawn on: over the film grain (5), under the tooltip.
+@export var collected_layer: int = 6
+@export var collected_outline_color: Color = Color(0.06, 0.05, 0.04, 0.9)
+@export var collected_font_size: int = 16
+## It shoots up collected_rise (world px) in collected_times.x s, slowing to a stop, holds
+## collected_times.y s, then fades over collected_times.z s. Lines taken together stack
+## downward collected_row_gap screen px apart.
+@export var collected_rise: float = 70.0
+@export var collected_times: Vector3 = Vector3(0.35, 1.1, 0.5)
+@export var collected_row_gap: float = 20.0
+
+## {text, position, velocity, age, size, xp; XP and collected text also: life, color,
+## outline; collected text also: settle, start, row}
+var _numbers: Array[Dictionary] = []
+
+
+var _overlay: Node2D
 
 
 func _ready() -> void:
 	if font == null:
 		font = ThemeDB.fallback_font
+	var layer := CanvasLayer.new()
+	layer.name = "CollectedLayer"
+	layer.layer = collected_layer
+	layer.follow_viewport_enabled = true
+	add_child(layer)
+	_overlay = Node2D.new()
+	_overlay.draw.connect(_on_overlay_draw)
+	layer.add_child(_overlay)
 
 
 ## Shows −[param amount] at [param at] (world), thrown off against [param direction] (the
@@ -62,7 +97,28 @@ func spawn_xp(at: Vector2, amount: int) -> void:
 	if _numbers.size() >= max_count:
 		_numbers.pop_front()
 	_numbers.append({"text": "+%d XP" % amount, "position": at,
-		"velocity": Vector2(0.0, -xp_rise_speed), "age": 0.0, "size": xp_font_size, "xp": true})
+		"velocity": Vector2(0.0, -xp_rise_speed), "age": 0.0, "size": xp_font_size, "xp": true,
+		"life": xp_life, "color": xp_color, "outline": xp_outline_color})
+
+
+## Shows "+[param amount] HP" at [param at] (world), rising and fading like an XP popup.
+func spawn_heal(at: Vector2, amount: int) -> void:
+	if _numbers.size() >= max_count:
+		_numbers.pop_front()
+	_numbers.append({"text": "+%d HP" % amount, "position": at,
+		"velocity": Vector2(0.0, -xp_rise_speed), "age": 0.0, "size": xp_font_size, "xp": true,
+		"life": xp_life, "color": heal_color, "outline": heal_outline_color})
+
+
+## Shows "+[param count] [param what]" (something collected) shooting up from [param at],
+## stopping, holding and fading; [param row] puts it that many lines under row 0.
+func spawn_collected(at: Vector2, what: String, count: int = 1, row: int = 0) -> void:
+	if _numbers.size() >= max_count:
+		_numbers.pop_front()
+	_numbers.append({"text": "+%d %s" % [count, what], "position": at, "start": at, "row": row,
+		"velocity": Vector2.ZERO, "age": 0.0, "size": collected_font_size, "xp": false, "settle": true,
+		"life": collected_times.x + collected_times.y + collected_times.z,
+		"color": collected_color, "outline": collected_outline_color})
 
 
 func _process(delta: float) -> void:
@@ -70,24 +126,31 @@ func _process(delta: float) -> void:
 		return
 	for number: Dictionary in _numbers:
 		number.age = float(number.age) + delta
+		if number.get("settle", false):
+			var rise: float = clampf(float(number.age) / maxf(collected_times.x, 0.01), 0.0, 1.0)
+			rise = 1.0 - pow(1.0 - rise, 3.0)  # fast, easing to a stop
+			number.position = (number.start as Vector2) + Vector2(0.0, -collected_rise * rise)
+			continue
 		if number.xp:
-			var slow: float = lerpf(1.0, xp_rise_end, smoothstep(0.0, 1.0, float(number.age) / xp_life))
+			var slow: float = lerpf(1.0, xp_rise_end, smoothstep(0.0, 1.0, float(number.age) / float(number.life)))
 			number.position = (number.position as Vector2) + Vector2(0.0, -xp_rise_speed * slow * delta)
 			continue
 		var velocity: Vector2 = (number.velocity as Vector2) + Vector2(0.0, gravity * delta)
 		number.velocity = velocity
 		number.position = (number.position as Vector2) + velocity * delta
 	_numbers = _numbers.filter(func(number: Dictionary) -> bool:
-		return float(number.age) < (xp_life if number.xp else life))
-	queue_redraw()
+		return float(number.age) < (float(number.life) if number.xp or number.get("settle", false) else life))
+	_overlay.queue_redraw()
 
 
-func _draw() -> void:
+func _on_overlay_draw() -> void:
+	var canvas: CanvasItem = _overlay
 	# Drawn at screen size: the text is scaled down by the camera's zoom.
-	var zoom: float = maxf(get_canvas_transform().get_scale().x, 0.01)
+	var zoom: float = maxf(canvas.get_canvas_transform().get_scale().x, 0.01)
 	for number: Dictionary in _numbers:
 		var xp: bool = number.xp
-		var t: float = float(number.age) / (xp_life if xp else life)
+		var settle: bool = number.get("settle", false)
+		var t: float = float(number.age) / (float(number.life) if xp or settle else life)
 		# Pops in a little larger, then settles.
 		var pop: float = lerpf(1.3, 1.0, smoothstep(0.0, 0.12, t))
 		var size: int = roundi(float(number.size) * pop)
@@ -96,9 +159,17 @@ func _draw() -> void:
 		var alpha: float = 1.0 - smoothstep(xp_fade_from if xp else fade_from, 1.0, t)
 		if xp:
 			alpha *= smoothstep(0.0, 0.08, t)  # eases out of the body
-		draw_set_transform(number.position as Vector2, 0.0, Vector2.ONE / zoom)
-		var at := Vector2(-width * 0.5, 0.0)
-		draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, outline_size,
-			Color(xp_outline_color if xp else outline_color, (xp_outline_color if xp else outline_color).a * alpha))
-		draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(xp_color if xp else color, alpha))
-	draw_set_transform(Vector2.ZERO)
+		var row_y: float = 0.0
+		if settle:
+			# Solid until the hold is over, then fades; its row sits under the ones before.
+			var age: float = float(number.age)
+			alpha = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(collected_times.x + collected_times.y,
+				float(number.life), age))
+			row_y = float(number.row) * collected_row_gap
+		canvas.draw_set_transform(number.position as Vector2, 0.0, Vector2.ONE / zoom)
+		var at := Vector2(-width * 0.5, row_y)
+		var line: Color = number.outline if xp or settle else outline_color
+		var fill: Color = number.color if xp or settle else color
+		canvas.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, outline_size, Color(line, line.a * alpha))
+		canvas.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(fill, alpha))
+	canvas.draw_set_transform(Vector2.ZERO)

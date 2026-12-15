@@ -1,6 +1,6 @@
 class_name QuickBar
 extends HudPanel
-## The quick belt at the bottom middle of the screen: four slots, numbered 1–4 on the
+## The quick belt at the bottom middle of the screen: ten slots, numbered 1–9 and 0 on the
 ## painted panel, showing the player's quick belt items ([PlayerInventory] get_quick). An
 ## item in hand gets a warm frame. Items are moved with the mouse like any slot's (see
 ## [ItemHand]); the number keys draw and stow them. Always shown, like the character frame.
@@ -9,7 +9,9 @@ extends HudPanel
 signal slot_added(slot: ItemSlot)
 
 ## Top-left corner (texture px) of each slot's 40 × 40 square, slot 1 first.
-@export var slot_positions: Array[Vector2] = [Vector2(4, 20), Vector2(46, 20), Vector2(88, 20), Vector2(130, 20)]
+@export var slot_positions: Array[Vector2] = [Vector2(4, 20), Vector2(46, 20), Vector2(88, 20),
+	Vector2(130, 20), Vector2(172, 20), Vector2(214, 20), Vector2(256, 20), Vector2(298, 20),
+	Vector2(340, 20), Vector2(382, 20)]
 
 var _slots: Array[ItemSlot] = []
 var _inventory: PlayerInventory

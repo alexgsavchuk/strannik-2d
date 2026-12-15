@@ -18,6 +18,9 @@ var heavy: bool
 ## Whole points of damage (already varied).
 var damage: int
 var attacker: Node2D
+## A bullet, not a blow (set by PlayerCombat._make_shot_hit): a kill shot takes the head
+## off only when it struck the head (see NpcController._die).
+var shot: bool = false
 ## Set by the target's take_hit: its shield stopped the blow (no damage, no blood).
 var blocked: bool = false
 ## Set with blocked when the blow was heavy: it broke the guard (the shield is knocked

@@ -1,4 +1,4 @@
-[gd_scene load_steps=21 format=3]
+[gd_scene load_steps=20 format=3]
 
 [ext_resource type="Script" path="res://scripts/characters/player_controller.gd" id="1"]
 [ext_resource type="PackedScene" path="res://scenes/characters/humanoid_rig.tscn" id="2"]
@@ -14,6 +14,7 @@
 [ext_resource type="Resource" path="res://resources/items/iron_rounds_9mm.tres" id="18"]
 [ext_resource type="Resource" path="res://resources/items/iron_sword.tres" id="19"]
 [ext_resource type="Resource" path="res://resources/items/buckler.tres" id="20"]
+[ext_resource type="Resource" path="res://resources/items/revolver.tres" id="21"]
 
 [sub_resource type="CapsuleShape2D" id="body"]
 radius = 16.0
@@ -32,16 +33,6 @@ count = 9
 [sub_resource type="Resource" id="start_red_sash"]
 script = ExtResource("12")
 item = ExtResource("17")
-count = 1
-
-[sub_resource type="Resource" id="start_sword"]
-script = ExtResource("12")
-item = ExtResource("19")
-count = 1
-
-[sub_resource type="Resource" id="start_buckler"]
-script = ExtResource("12")
-item = ExtResource("20")
 count = 1
 
 [sub_resource type="Resource" id="start_rounds"]
@@ -72,4 +63,5 @@ script = ExtResource("10")
 equipment = NodePath("../Rig/Equipment")
 combat = NodePath("../Combat")
 starting_equipment = Array[ExtResource("11")]([ExtResource("13"), ExtResource("14")])
-starting_backpack = Array[ExtResource("12")]([SubResource("start_red_gems"), SubResource("start_green_gems"), SubResource("start_red_sash"), SubResource("start_rounds"), SubResource("start_sword"), SubResource("start_buckler")])
+starting_backpack = Array[ExtResource("12")]([SubResource("start_red_gems"), SubResource("start_green_gems"), SubResource("start_red_sash"), SubResource("start_rounds")])
+starting_quick_belt = Array[ExtResource("11")]([ExtResource("19"), ExtResource("20"), ExtResource("21")])

@@ -20,8 +20,8 @@ Setting and eras: `story.md`.
 **TBD:**
 - Is the world map fixed (same layout every playthrough, random details) or regenerated per playthrough/seed?
 - Terrain tools: what digs (pickaxe/shovel?) and what blasts (explosives, heavy weapons, god powers?); whether some materials are harder or indestructible; whether dug-out material becomes a resource (`survival.md`).
-- Whether destruction persists when the player leaves and returns (it should, for a living world, but it adds to save size).
-- Region list, chunk size and streaming approach.
+- Whether destruction persists when the player leaves and returns (it should, for a living world, but it adds to save size). *Partly decided (2026-12-14):* areas that unload keep their loot, coins and bandit-camp losses; digging doesn't exist yet.
+- Region list and chunk size. *Streaming approach decided (2026-12-14):* the world is segments that load near the player and unload beyond a farther distance (see `decisions.md`).
 
 **Design implications of digging:** players can tunnel around handcrafted content, under hubs, or past encounters and puzzles. Decide early which areas can't be dug through. Enemy pathfinding and lighting also need to update as terrain changes.
 

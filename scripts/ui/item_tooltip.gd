@@ -1,7 +1,8 @@
 class_name ItemTooltip
 extends PanelContainer
 ## An item's details beside the cursor: name, rarity, type, material, description and
-## worth in gold. Built once by the [GameHud] and refilled for each item.
+## worth in gold. Built once by the [GameHud] and refilled for each item. It can also show
+## a plain title and a dimmer line under it ([method show_text]: the time of day).
 
 ## Rarity line colors, by [enum ItemDefinition.Rarity].
 const RARITY_COLORS: Array[Color] = [Color(0.86, 0.85, 0.82), Color(0.35, 0.85, 0.3), Color(0.35, 0.6, 1.0),
@@ -25,6 +26,9 @@ var _worth: Label
 var _each: Label
 var _count: int = 0
 var _item: ItemDefinition
+## Parts shown only for items (hidden for plain text).
+var _item_parts: Array[Control] = []
+var _text_key: String = ""
 
 
 func setup(scale_factor: float) -> void:
@@ -72,6 +76,7 @@ func setup(scale_factor: float) -> void:
 	_each.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	worth.add_child(_each)
 	rows.add_child(worth)
+	_item_parts.assign(rows.get_children().filter(func(c: Node) -> bool: return c != _name and c != _rarity))
 
 
 ## Fills it for [param count] of [param item] and shows it. The worth is the stack's,
@@ -90,6 +95,26 @@ func show_item(item: ItemDefinition, count: int = 1) -> void:
 		_worth.text = str(item.worth * count)
 		_each.text = "(%d each)" % item.worth
 		_each.visible = count > 1
+		_text_key = ""
+		for part: Control in _item_parts:
+			part.visible = part != _material or item.material != ItemDefinition.ItemMaterial.NONE
+		reset_size()
+	visible = true
+
+
+## Shows [param title] (like an item's name) with [param line] under it, smaller and dimmer.
+func show_text(title: String, line: String) -> void:
+	var key: String = title + "
+" + line
+	if key != _text_key:
+		_text_key = key
+		_item = null
+		_count = 0
+		_name.text = title
+		_rarity.text = line
+		_rarity.add_theme_color_override(&"font_color", DIM_COLOR)
+		for part: Control in _item_parts:
+			part.visible = false
 		reset_size()
 	visible = true
 
@@ -97,6 +122,7 @@ func show_item(item: ItemDefinition, count: int = 1) -> void:
 func hide_item() -> void:
 	visible = false
 	_item = null
+	_text_key = ""
 
 
 ## Beside [param mouse], on the side where it fits, inside [param screen].

@@ -38,7 +38,7 @@ extends Resource
 ## Chance (0..1) a member drops coins when it dies, and how many (min, max).
 @export_range(0.0, 1.0) var coin_drop_chance: float = 0.5
 ## Chance a killing melee blow cuts its head off (NpcController: the head flies off and the
-## neck bleeds).
+## neck bleeds). A killing shot rolls it only when the bullet struck the head.
 @export_range(0.0, 1.0) var decapitation_chance: float = 0.0
 ## The severed head's throw: up (px/s, min/max), sideways along the blow (min/max), spin
 ## (rad/s, either way, up to).
@@ -55,6 +55,14 @@ extends Resource
 ## Below this speed (px/s) on the ground the head is damped hard (rolling resistance).
 @export var head_stop_speed: float = 70.0
 @export var coin_drop_count: Vector2i = Vector2i(1, 3)
+## Chance a member drops a heart (a health pickup) when it dies, only while the player's
+## health is below its max; which one is picked from health_drops by
+## health_drop_weights (same order; missing weights count 1).
+@export_range(0.0, 1.0) var health_drop_chance: float = 0.0
+## Added to health_drop_chance the lower his health: all of it at none left, none at full.
+@export_range(0.0, 1.0) var health_drop_low_bonus: float = 0.0
+@export var health_drops: Array[PickupDefinition] = []
+@export var health_drop_weights: PackedFloat32Array = PackedFloat32Array()
 
 
 
@@ -146,6 +154,41 @@ func health_for(body_size: float, roll: float) -> float:
 ## back (backing off, leaning back) for guard_break_reel s once the shove is over.
 @export var guard_break_recover: float = 2.0
 @export var guard_break_reel: float = 0.7
+## Getting brave: fighting the player from up on a drop taller than it would follow him
+## down (the controller's chase_step_down), every leap_check s (random range) a melee
+## fighter leaps down to him with leap_chance; it jumps drops up to leap_height px.
+@export_range(0.0, 1.0) var leap_chance: float = 0.3
+@export var leap_check: Vector2 = Vector2(1.5, 3.0)
+@export var leap_height: float = 900.0
+
+@export_group("Gunners")
+## Carried instead of the weapon (and shield) by gun_chance (0..1) of the members: they keep
+## their distance and shoot (see NpcController._shoot). Their ammo never runs out, but they
+## reload when the gun is empty.
+@export var gun: Gun
+@export_range(0.0, 1.0) var gun_chance: float = 0.0
+## How far (px, random range, re-rolled now and then) a gunner likes to stand from the target.
+@export var gun_distance: Vector2 = Vector2(320.0, 520.0)
+## Shoots only within this distance (px) and with a clear line to the target.
+@export var shoot_range: float = 760.0
+## Seconds aiming before the first shot of a burst.
+@export var aim_time: Vector2 = Vector2(0.45, 0.8)
+## Shots per burst, the gap (s) between them, and the pause (s) between bursts.
+@export var burst: Vector2i = Vector2i(1, 3)
+@export var burst_gap: Vector2 = Vector2(0.3, 0.45)
+@export var burst_pause: Vector2 = Vector2(0.9, 1.8)
+## Its aim wanders this far (px at the target, up or down) from his chest, picked anew for
+## each shot, on top of the gun's own spread: it misses fairly often.
+@export var aim_error: float = 190.0
+## Share (0..1) of gunners that also carry the weapon (a sword) and fight hybrid: they
+## switch to it when the target comes within sword_distance (px) and back to the gun once
+## he is beyond gun_distance_back (px). The others are ranged only.
+@export_range(0.0, 1.0) var hybrid_chance: float = 0.5
+@export var sword_distance: float = 190.0
+@export var gun_distance_back: float = 340.0
+## Ranged-only gunners: within this distance (px) they back off at full pace (an aimed walk
+## is slow), firing from the hip as they go.
+@export var flee_distance: float = 170.0
 
 @export_group("Groups")
 ## Members per group, inclusive.

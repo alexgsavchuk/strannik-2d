@@ -174,7 +174,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _hovered == null or ItemSlot.holding:
 		return
 	# Mid-fight, a click swings the sword rather than looting what it is over (F still loots).
-	if event.is_action_pressed(&"attack") and _fighting():
+	if event.is_action_pressed(&"attack") and (_fighting() or _aiming()):
 		return
 	if event.is_action_pressed(&"attack") or event.is_action_pressed(&"interact"):
 		get_viewport().set_input_as_handled()
@@ -183,7 +183,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	_update_reveal(delta)
-	var target: Node2D = null if _mouse_over_gui() else _find_target(get_global_mouse_position())
+	# Aiming a gun: clicks fire, so nothing under the cursor is picked out (or looted).
+	var target: Node2D = null if _mouse_over_gui() or _aiming() else _find_target(get_global_mouse_position())
 	if target != _hovered:
 		_hovered = target
 		_update_highlights()
@@ -466,6 +467,12 @@ static func _panel_rect(panel: Control) -> Rect2:
 
 static func _nearest_in(rect: Rect2, point: Vector2) -> Vector2:
 	return Vector2(clampf(point.x, rect.position.x, rect.end.x), clampf(point.y, rect.position.y, rect.end.y))
+
+
+## Whether the player is aiming a gun (PlayerCombat.is_aiming).
+func _aiming() -> bool:
+	var combat: PlayerCombat = player.get_node_or_null(^"Combat") as PlayerCombat if player != null else null
+	return combat != null and combat.is_aiming()
 
 
 ## Whether the player is in the middle of fighting (PlayerCombat.is_fighting).

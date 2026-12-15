@@ -80,6 +80,15 @@ func _ready() -> void:
 		RenderingServer.canvas_item_set_parent(_screen_item, screen_layer.get_canvas())
 
 
+## Hidden (e.g. in Nav), the streaks on the screen go too: they are drawn on the screen
+## layer's canvas directly, which the layer's own visibility doesn't reach.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and _screen_item.is_valid():
+		RenderingServer.canvas_item_set_visible(_screen_item, is_visible_in_tree())
+		if not is_visible_in_tree():
+			RenderingServer.canvas_item_clear(_screen_item)
+
+
 func _exit_tree() -> void:
 	if _screen_item.is_valid():
 		RenderingServer.free_rid(_screen_item)

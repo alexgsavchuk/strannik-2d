@@ -1,7 +1,8 @@
 class_name Pickup
 extends Node2D
 ## One pickup lying in the world: a spinning sprite with a faint glow, a white shimmer
-## and twinkling sparks at random moments, hopping now and then. Pooled and driven by
+## and twinkling sparks at random moments, hopping now and then; optionally little dots
+## drifting up off it, and a lifetime after which it flickers out (see [PickupDefinition]). Pooled and driven by
 ## [PickupManager] (it calls [method tick]); builds its own child nodes.
 ##
 ## The node sits where the pickup rests; the visuals rise above it while it hops.
@@ -40,11 +41,17 @@ var _shimmer_age: float = INF
 var _next_spark: float = 0.0
 var _spark_age: float = INF
 var _spark_peak: float = 0.5
+var _dots: CPUParticles2D  # made the first time a definition with rise_dots needs it
+var _flicker_phase: float = 0.0
+var _strength: float = 1.0  # 1, or lower between blinks while it flickers out
+var _rock: float = 0.0  # how much it rocks: eased to 1 on the ground, 0 in the air
+var _rock_phase: float = 0.0
 
 static var _frames_cache: Dictionary = {}  # PickupDefinition -> SpriteFrames
 static var _glow_texture: Texture2D
 static var _band_texture: Texture2D
 static var _gaussian_texture: Texture2D
+static var _dot_texture: Texture2D
 
 
 func _init() -> void:
@@ -105,6 +112,11 @@ func setup(new_definition: PickupDefinition, rest_point: Vector2, draw_z: int, s
 	_end_shimmer()
 	_spark_age = INF
 	_twinkle.visible = false
+	_flicker_phase = 0.0
+	_strength = 1.0
+	_rock = 0.0
+	_rock_phase = _rng.randf() * TAU
+	_setup_dots()
 	_pose()
 
 
@@ -122,6 +134,13 @@ func pop(speed: float, drift: float = 0.0, limits: Vector2 = Vector2(-INF, INF))
 	collectable = false
 
 
+## Bounced by a jolt through the ground (a stomp): it jumps up at [param speed] px/s
+## (added to any hop under way).
+func kick(speed: float) -> void:
+	_rise_speed = maxf(_rise_speed, 0.0) + speed
+	_height = maxf(_height, 0.001)
+
+
 ## Hides it and makes it free for reuse.
 func release() -> void:
 	active = false
@@ -129,6 +148,8 @@ func release() -> void:
 	_light.enabled = false
 	_sprite.stop()
 	_end_shimmer()
+	if _dots != null:
+		_dots.emitting = false
 
 
 ## Where it rests (the ground surface under it).
@@ -139,6 +160,17 @@ func get_rest_point() -> Vector2:
 ## Seconds since it was spawned.
 func get_age() -> float:
 	return _time
+
+
+## True once its lifetime is over (it should be taken away).
+func is_expired() -> bool:
+	return definition.lifetime > 0.0 and _time >= definition.lifetime
+
+
+## True while a popped pickup (see [method pop]) is coming down: its ground may have changed
+## under it (it drifted past an edge, or popped from a body in the air).
+func is_falling_from_pop() -> bool:
+	return _popped and _height > 0.0 and _rise_speed < 0.0
 
 
 ## True while lying still on the ground (not hopping or falling).
@@ -168,7 +200,23 @@ func tick(delta: float) -> void:
 	_update_bounce(delta)
 	_update_shimmer(delta)
 	_update_spark(delta)
+	_update_flicker(delta)
+	_rock = move_toward(_rock, 1.0 if is_resting() else 0.0, delta * 3.0)
 	_pose()
+
+
+## In the last flicker_time s of its lifetime it blinks, quicker toward the end.
+func _update_flicker(delta: float) -> void:
+	_strength = 1.0
+	if definition.lifetime <= 0.0:
+		return
+	var left: float = definition.lifetime - _time
+	if left >= definition.flicker_time:
+		return
+	var through: float = 1.0 - clampf(left / maxf(definition.flicker_time, 0.01), 0.0, 1.0)
+	_flicker_phase += delta * lerpf(definition.flicker_rate.x, definition.flicker_rate.y, through)
+	if fmod(_flicker_phase, 1.0) >= 0.5:
+		_strength = definition.flicker_low
 
 
 func _update_bounce(delta: float) -> void:
@@ -259,10 +307,59 @@ func _pose() -> void:
 		grow = lerpf(0.2, 1.0, 1.0 - pow(1.0 - t, 3.0)) + sin(t * PI) * 0.15
 	_body.scale = Vector2.ONE * grow
 	_sprite.scale = Vector2(1.0 + _squash, 1.0 - _squash) * definition.scale
+	# Rocking on its base: turned about the bottom of the sprite, not its middle.
+	var tilt: float = 0.0
+	if definition.rock_angle != 0.0:
+		tilt = deg_to_rad(definition.rock_angle) * _rock * sin(_time * definition.rock_speed + _rock_phase)
+	_sprite.rotation = tilt
+	var base := Vector2(0.0, _sprite_half_height())
+	_sprite.position = base - base.rotated(tilt)
 	var pulse: float = 1.0 - definition.glow_pulse * (0.5 + 0.5 * sin(_time * definition.glow_pulse_speed + _glow_phase))
 	var glow: Color = definition.glow_color
 	_glow.modulate = Color(glow.r, glow.g, glow.b, glow.a * pulse)
-	_light.energy = definition.light_energy * pulse
+	_light.energy = definition.light_energy * pulse * _strength
+	_sprite.modulate.a = _strength
+	_twinkle.self_modulate.a = _strength
+
+
+## Half the drawn height (px) of the current frame.
+func _sprite_half_height() -> float:
+	if definition.frames.is_empty() or definition.frames[0] == null:
+		return 0.0
+	return definition.frames[0].get_height() * 0.5 * definition.scale
+
+
+## The rising dots (rise_dots > 0): drawn in the world, so they stay where they rose from
+## while it hops.
+func _setup_dots() -> void:
+	if definition.rise_dots <= 0:
+		if _dots != null:
+			_dots.emitting = false
+		return
+	if _dots == null:
+		_dots = CPUParticles2D.new()
+		_dots.texture = dot_texture()
+		_dots.local_coords = false
+		_dots.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+		_dots.direction = Vector2.UP
+		_dots.spread = 15.0
+		var fade := Gradient.new()  # fading in, then out
+		fade.offsets = PackedFloat32Array([0.0, 0.25, 0.6, 1.0])
+		fade.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, 1), Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
+		_dots.color_ramp = fade
+		_dots.z_index = 1
+		_body.add_child(_dots)
+	_dots.amount = definition.rise_dots
+	_dots.lifetime = definition.rise_dot_life
+	_dots.color = definition.rise_dot_color
+	_dots.scale_amount_min = definition.rise_dot_scale.x
+	_dots.scale_amount_max = definition.rise_dot_scale.y
+	_dots.initial_velocity_min = definition.rise_dot_speed.x
+	_dots.initial_velocity_max = definition.rise_dot_speed.y
+	_dots.gravity = Vector2(0.0, -20.0)
+	_dots.emission_rect_extents = Vector2(12.0, 8.0) * definition.scale
+	_dots.restart()
+	_dots.emitting = true
 
 
 static func _sprite_frames(def: PickupDefinition) -> SpriteFrames:
@@ -315,6 +412,23 @@ static func gaussian_texture() -> Texture2D:
 		texture.fill_to = Vector2(1.0, 0.5)
 		_gaussian_texture = texture
 	return _gaussian_texture
+
+
+## A small, nearly hard-edged white disc (8 px), like a level-up's dots.
+static func dot_texture() -> Texture2D:
+	if _dot_texture == null:
+		var gradient := Gradient.new()
+		gradient.offsets = PackedFloat32Array([0.0, 0.75, 1.0])
+		gradient.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
+		var texture := GradientTexture2D.new()
+		texture.gradient = gradient
+		texture.width = 8
+		texture.height = 8
+		texture.fill = GradientTexture2D.FILL_RADIAL
+		texture.fill_from = Vector2(0.5, 0.5)
+		texture.fill_to = Vector2(1.0, 0.5)
+		_dot_texture = texture
+	return _dot_texture
 
 
 static func _shared_band_texture() -> Texture2D:

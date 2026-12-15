@@ -21,6 +21,11 @@ extends Node
 ## [b]Crickets:[/b] now and then in the dark ([member crickets_interval] s apart), a
 ## [member crickets_length] s stretch of [member crickets_sound] from a random point in it,
 ## faded in and out (not during combat; combat fades them out).
+##
+## [b]Nav:[/b] while [method set_nav] is on (the player's soul crossing Nav), only
+## [member nav_music] plays: from its start, fading in over [member nav_fade_in] s while
+## everything else fades out (combat ends; no owls or crickets). Off, it fades out and the
+## day/night track comes back.
 
 @export var day_night: DayNight
 ## Night sounds wait for this point of the cycle ([method DayNight.get_progress]: 1 is
@@ -48,6 +53,13 @@ extends Node
 @export var combat_fade_out: float = 5.0
 ## The random start point is at least this long (s) before the track's end.
 @export var combat_start_margin: float = 30.0
+
+@export_group("Nav")
+## Nav's soundtrack (default: Spectral Ritual).
+@export var nav_music: AudioStream
+@export var nav_volume_db: float = -10.0
+@export var nav_fade_in: float = 2.5
+@export var nav_fade_out: float = 2.0
 
 @export_group("Owls")
 @export var owl_sound: AudioStream
@@ -87,6 +99,9 @@ class Track:
 var _day: Track
 var _night: Track
 var _combat: Track
+var _nav: Track
+var _nav_on: bool = false
+var _silent: bool = false
 var _owl: AudioStreamPlayer
 var _crickets: Track
 var _crickets_timer: float = INF  # until the next stretch starts
@@ -106,6 +121,10 @@ func _ready() -> void:
 	_night = _make_track("NightMusic", night_music, music_volume_db, MUSIC_BUS)
 	_combat = _make_track("CombatMusic", combat_music, combat_volume_db, MUSIC_BUS)
 	_combat.stop_when_silent = true
+	if nav_music == null:
+		nav_music = load("res://assets/audio/music/spectral_ritual.mp3") as AudioStream
+	_nav = _make_track("NavMusic", nav_music, nav_volume_db, MUSIC_BUS)
+	_nav.stop_when_silent = true
 	_crickets = _make_track("Crickets", crickets_sound, crickets_volume_db, &"Master")
 	_crickets.stop_when_silent = true
 	_owl = AudioStreamPlayer.new()
@@ -134,8 +153,32 @@ func is_in_combat() -> bool:
 	return _in_combat
 
 
+## Nav on (only its music, from the start) or off (back to the day/night music).
+func set_nav(on: bool) -> void:
+	if on == _nav_on:
+		return
+	_nav_on = on
+	if on:
+		_in_combat = false
+		_combat_end = -INF
+		if _nav.player.stream != null:
+			_nav.player.stop()
+			_nav.level = 0.0
+
+
+## Silent (fading every track out, e.g. while the player comes back from the dead) until
+## set off again.
+func set_silent(on: bool) -> void:
+	_silent = on
+
+
 func _process(delta: float) -> void:
 	_clock += delta
+	if _silent:
+		for track: Track in [_day, _night, _combat, _crickets, _nav]:
+			_fade(track, 0.0, nav_fade_out)
+			_update(track, delta)
+		return
 	if _in_combat and _clock - _last_action >= combat_timeout:
 		_in_combat = false
 		_combat_end = _clock
@@ -143,6 +186,14 @@ func _process(delta: float) -> void:
 	var night: bool = day_night != null and day_night.get_phase() == DayNight.NIGHT
 	var ambient: Track = _night if night else _day
 	var other: Track = _day if night else _night
+	if _nav_on:
+		_fade(_nav, 1.0, nav_fade_in)
+		for track: Track in [_day, _night, _combat, _crickets]:
+			_fade(track, 0.0, nav_fade_out)
+		for track: Track in [_day, _night, _combat, _crickets, _nav]:
+			_update(track, delta)
+		return
+	_fade(_nav, 0.0, nav_fade_out)
 	if combat_on:
 		_fade(_combat, 1.0, combat_fade_in)
 		_fade(ambient, 0.0, combat_fade_in)
@@ -154,7 +205,7 @@ func _process(delta: float) -> void:
 		_fade(other, 0.0, crossfade_time)
 	var dark: bool = night and day_night.get_progress() >= dark_progress
 	_update_crickets(delta, dark, combat_on)
-	for track: Track in [_day, _night, _combat, _crickets]:
+	for track: Track in [_day, _night, _combat, _crickets, _nav]:
 		_update(track, delta)
 	_update_owl(delta, dark)
 

@@ -1,16 +1,95 @@
 class_name CharacterFrame
 extends HudPanel
-## The always-shown frame in the top-left. The top small circle can show the character's
-## level (show_level; hidden since 2026-12-06). The big circle and the two other small
-## circles are placeholders for now.
+## The always-shown frame in the top-left: the big circle with the health bar (red) and the
+## XP bar (blue) running out of it in painted troughs. The character's name and health
+## ("70 / 100 HP") sit above the health bar; the level and XP ("Level 2", "60 / 150 XP") under
+## the XP bar.
+##
+## The bars move like the enemies' health bars: lost value first shows as a pale chip that
+## drains down a moment later; gained value first shows as a pale stretch that the fill
+## then grows into. The top small circle can show the level (show_level; hidden since
+## 2026-12-06). The big circle and the two other small circles are placeholders for now.
 
-## Center (texture px) and font size of the level number.
+## Center (texture px) and font size of the level number in the small circle.
 @export var level_center: Vector2 = Vector2(30.0, 29.0)
 @export var level_font_size: int = 20
-## Show the level number (and its "Level N" tooltip).
+## Show the level number in the small circle (and its "Level N" tooltip).
 @export var show_level: bool = false
 
+@export_group("Bars")
+@export var health_fill: Texture2D = preload("res://assets/ui/hud/health_fill.png")
+@export var xp_fill: Texture2D = preload("res://assets/ui/hud/xp_fill.png")
+## The inside of each painted trough (texture px): the fill is stretched over it.
+@export var health_rect: Rect2 = Rect2(141.0, 60.0, 227.0, 14.0)
+@export var xp_rect: Rect2 = Rect2(141.0, 88.0, 229.0, 8.0)
+## The pale chip or stretch: the fill drawn this many times brighter (clipped toward
+## white), this opaque, over the fill.
+@export var ghost_brightness: float = 3.0
+@export_range(0.0, 1.0) var ghost_alpha: float = 0.85
+## The change shows this long (s), then the bar moves at move_rate (share per s).
+@export var move_delay: float = 0.35
+@export var move_rate: float = 1.2
+
+@export_group("Text")
+## Name above the health bar.
+@export var character_name: String = "Strannik"
+@export var name_font_size: int = 15
+## The level line under the XP bar.
+@export var level_line_font_size: int = 12
+@export var numbers_font_size: int = 10
+@export var numbers_color: Color = Color(0.85, 0.82, 0.76)
+## Baselines are placed by these lines' tops (texture px): above the health trough, and
+## under the XP trough.
+@export var top_line_y: float = 31.0
+@export var bottom_line_y: float = 103.0
+## Gap (texture px) from the trough's ends to the text.
+@export var text_inset: float = 4.0
+
 var _level: Label
+var _bars: Control
+var _name_label: Label
+var _health_label: Label
+var _level_label: Label
+var _xp_label: Label
+var _health := BarState.new()
+var _xp := BarState.new()
+
+
+## One bar's motion: what it shows (fill) and the pale chip or stretch (ghost) to its target.
+class BarState:
+	var target: float = 1.0
+	var fill: float = 1.0
+	var ghost: float = 1.0
+	var since: float = INF
+
+	func set_to(value: float, instant: bool) -> void:
+		if instant:
+			target = value
+			fill = value
+			ghost = value
+			return
+		if value < fill:
+			ghost = maxf(ghost, fill)  # a loss: the chip from the new value to the old
+			fill = value
+		else:
+			ghost = value  # a gain: the stretch the fill will grow into
+		target = value
+		since = 0.0
+
+	## Moves on; returns whether anything changed.
+	func step(delta: float, wait: float, rate: float) -> bool:
+		if since == INF:
+			return false
+		since += delta
+		if since < wait:
+			return true
+		var before := Vector2(fill, ghost)
+		fill = move_toward(fill, target, rate * delta) if fill < target else fill
+		ghost = move_toward(ghost, target, rate * delta) if ghost > target else ghost
+		if fill >= target and ghost <= target:
+			ghost = target
+			since = INF
+		return before != Vector2(fill, ghost) or since == INF
 
 
 func _build() -> void:
@@ -23,9 +102,76 @@ func _build() -> void:
 	add_child(_level)
 	if show_level:
 		tooltip_text = "Level 1"
+	_bars = Control.new()
+	_bars.name = "Bars"
+	_bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bars.size = size
+	_bars.draw.connect(_draw_bars)
+	add_child(_bars)
+	_name_label = _text_line(character_name, name_font_size, true, top_line_y, health_rect, HORIZONTAL_ALIGNMENT_LEFT)
+	_health_label = _text_line("", numbers_font_size, false, top_line_y + (name_font_size - numbers_font_size) * 0.75,
+		health_rect, HORIZONTAL_ALIGNMENT_RIGHT)
+	_level_label = _text_line("Level 1", level_line_font_size, true, bottom_line_y, xp_rect, HORIZONTAL_ALIGNMENT_LEFT)
+	_xp_label = _text_line("", numbers_font_size, false, bottom_line_y + (level_line_font_size - numbers_font_size) * 0.5,
+		xp_rect, HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+func _text_line(text: String, font_size: int, bold: bool, top: float, bar: Rect2,
+		align: HorizontalAlignment) -> Label:
+	var label := make_label(text, font_size, bold, text_color if bold else numbers_color)
+	label.horizontal_alignment = align
+	label.position = px(Vector2(bar.position.x + text_inset, top))
+	label.size = px(Vector2(bar.size.x - text_inset * 2.0, font_size * 1.5))
+	add_child(label)
+	return label
 
 
 func set_level(level: int) -> void:
 	_level.text = str(level)
+	_level_label.text = "Level %d" % level
 	if show_level:
 		tooltip_text = "Level %d" % level
+
+
+## Health bar: [param current] of [param maximum].
+func set_health(current: float, maximum: float, instant: bool = false) -> void:
+	_health.set_to(clampf(current / maxf(maximum, 0.001), 0.0, 1.0), instant)
+	_health_label.text = "%d / %d HP" % [ceili(current), roundi(maximum)]
+	_bars.queue_redraw()
+
+
+## XP bar: [param current] of the [param needed] for the next level. [param instant]
+## jumps there (a level-up starts it over at once).
+func set_xp(current: float, needed: float, instant: bool = false) -> void:
+	_xp.set_to(clampf(current / maxf(needed, 0.001), 0.0, 1.0), instant)
+	_xp_label.text = "%d / %d XP" % [roundi(current), roundi(needed)]
+	_bars.queue_redraw()
+
+
+func _process(delta: float) -> void:
+	var moved: bool = _health.step(delta, move_delay, move_rate)
+	moved = _xp.step(delta, move_delay, move_rate) or moved
+	if moved:
+		_bars.queue_redraw()
+
+
+func _draw_bars() -> void:
+	_draw_bar(health_fill, health_rect, _health)
+	_draw_bar(xp_fill, xp_rect, _xp)
+
+
+func _draw_bar(fill: Texture2D, rect: Rect2, bar: BarState) -> void:
+	var tex: Vector2 = fill.get_size()
+	var high: float = maxf(bar.fill, bar.ghost)
+	if high <= 0.0:
+		return
+	# The whole lit length (fill and ghost) as the painted fill, cut at its end...
+	_bars.draw_texture_rect_region(fill, Rect2(px(rect.position), px(Vector2(rect.size.x * high, rect.size.y))),
+		Rect2(Vector2.ZERO, Vector2(tex.x * high, tex.y)))
+	# ...with the ghost part paled.
+	if bar.ghost > bar.fill:
+		var from: float = rect.size.x * bar.fill
+		var ghost_rect := Rect2(px(rect.position + Vector2(from, 0.0)), px(Vector2(rect.size.x * bar.ghost - from, rect.size.y)))
+		_bars.draw_texture_rect_region(fill, ghost_rect,
+			Rect2(Vector2(tex.x * bar.fill, 0.0), Vector2(tex.x * (bar.ghost - bar.fill), tex.y)),
+			Color(ghost_brightness, ghost_brightness, ghost_brightness, ghost_alpha))

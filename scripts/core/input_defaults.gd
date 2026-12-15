@@ -12,8 +12,13 @@ const KEYS := {
 	&"run": [KEY_SHIFT],
 	&"crouch": [KEY_S, KEY_DOWN],
 	&"stomp": [KEY_S, KEY_DOWN],  # in the air (on the ground the same keys crouch)
+	# Flying (the soul in Nav): up and down; left and right are move_left / move_right.
+	&"fly_up": [KEY_W, KEY_UP, KEY_SPACE],
+	&"fly_down": [KEY_S, KEY_DOWN],
 	&"debug_new_world": [KEY_N],
-	&"debug_rain": [KEY_R],
+	&"debug_rain": [KEY_T],
+	&"reload": [KEY_R],
+	&"debug_level_up": [KEY_L],
 	&"toggle_hud": [KEY_ESCAPE],
 	&"toggle_equipment": [KEY_E],
 	&"toggle_backpack": [KEY_B],

@@ -18,6 +18,10 @@ extends Camera2D
 ## Share of the cursor's distance from the screen center to shift the view by.
 @export_range(0.0, 1.0) var look_ahead: float = 0.2
 @export var max_look_ahead: Vector2 = Vector2(320.0, 180.0)
+## While the target aims a gun (its get_aim_reach(), 0..1, if it has one): the look-ahead
+## share and its limit at a full aim.
+@export_range(0.0, 1.0) var aim_look_ahead: float = 0.38
+@export var aim_max_look_ahead: Vector2 = Vector2(560.0, 320.0)
 ## How quickly the camera catches up (1/s).
 @export var follow_sharpness: float = 7.0
 ## Page Up/Down zoom speed.
@@ -72,6 +76,7 @@ var _windup_bias: float = 0.0
 var _pop_strength: float = 0.0
 var _pop_elapsed: float = INF
 var _showcase: float = 0.0
+var _aim_reach: float = 0.0
 var _showcase_point: Vector2 = Vector2.ZERO
 
 
@@ -92,7 +97,10 @@ func _follow(delta: float) -> void:
 	# Screen space, so moving the camera doesn't move the look-ahead point.
 	var viewport_size: Vector2 = get_viewport_rect().size
 	var from_center: Vector2 = get_viewport().get_mouse_position() - viewport_size * 0.5
-	var ahead: Vector2 = (from_center * look_ahead / zoom.x).clamp(-max_look_ahead, max_look_ahead)
+	var reach: float = float(target.call(&"get_aim_reach")) if target.has_method(&"get_aim_reach") else 0.0
+	_aim_reach = lerpf(_aim_reach, reach, 1.0 - exp(-6.0 * delta))
+	var limit: Vector2 = max_look_ahead.lerp(aim_max_look_ahead, _aim_reach)
+	var ahead: Vector2 = (from_center * lerpf(look_ahead, aim_look_ahead, _aim_reach) / zoom.x).clamp(-limit, limit)
 	var goal: Vector2 = _target_position() + target_offset + ahead
 	if _showcase > 0.0:
 		goal = goal.lerp(_showcase_point, showcase_pull * _showcase)

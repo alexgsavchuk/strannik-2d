@@ -287,10 +287,10 @@ camera = NodePath("../../Camera")
 wind = NodePath("../../Wind")
 world_tint = NodePath("../../WorldTint")
 weather = NodePath("../../Weather")
-max_clouds = 7
-count_by_cover = Vector2(0.4, 7)
-interval = Vector2(4, 12)
-start_clouds = Vector2i(1, 3)
+max_clouds = 10
+count_by_cover = Vector2(0.8, 10)
+interval = Vector2(2.5, 8)
+start_clouds = Vector2i(2, 4)
 scale_range = Vector2(1.3, 2.4)
 opacity_range = Vector2(0.05, 0.11)
 opacity_jitter = 0.02
@@ -314,6 +314,7 @@ thunder_sound = ExtResource("athunder")
 [node name="DayNight" type="Node" parent="."]
 script = ExtResource("9")
 settings = ExtResource("10")
+time_scale = 10.0
 
 [node name="WorldTint" type="CanvasModulate" parent="."]
 

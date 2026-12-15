@@ -171,7 +171,8 @@ func _mesa_width() -> int:
 
 
 ## Adds a mesa one jump above the ground, or above [param base_row] for higher tiers.
-## Returns null where it would cross a pit, crowd the ground, or be out of reach.
+## Returns null where it would cross a pit, crowd the ground, be out of reach, or sit level
+## with a mesa of the other depth less than mesa_level_gap columns away.
 func _try_mesa(first: int, mesa_width: int, tier: int, base_row: int) -> WorldLayout.Mesa:
 	var last: int = first + mesa_width - 1
 	if first < _settings.safe_columns + 2 or last >= _layout.width() - _settings.safe_columns - 2:
@@ -189,6 +190,11 @@ func _try_mesa(first: int, mesa_width: int, tier: int, base_row: int) -> WorldLa
 		return null
 	for crate: Vector2i in _layout.crates:
 		if crate.x >= first - 1 and crate.x <= last + 1 and crate.y <= top:
+			return null
+	# A mesa of the other depth at the same height would read as one shelf: keep a gap.
+	var gap: int = _settings.mesa_level_gap
+	for other: WorldLayout.Mesa in _layout.mesas:
+		if other.tier != tier and other.top_row == top and first <= other.last_column() + gap and other.first_column <= last + gap:
 			return null
 	var mesa := WorldLayout.Mesa.new()
 	mesa.first_column = first

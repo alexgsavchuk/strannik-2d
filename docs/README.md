@@ -34,6 +34,7 @@ Agents keep these in sync with the code and may edit them freely.
 | `tech/pickups.md` | Gold coins: pickup data, spin/glow/shimmer/sparks/hops, collection, pools, scattering in the test level |
 | `tech/day_night.md` | Clock, sky, sun, stars, clouds, world tint, depth haze, lens flare, vignette, color filter, film grain, filter sliders, fireflies (off) |
 | `tech/weather.md` | Weather stages (clear to heavy rain), cloud cover's effect on sun, sky and colours, foreground clouds, rain |
+| `tech/nav.md` | Nav, the death crossing: the soul flying back to the body, the souls of the slain chasing and grabbing, the life drain while held, returning, losing the run |
 | `tech/factions.md` | Planned faction/god architecture (not built yet) |
 
 ## Status

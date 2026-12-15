@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="Gun" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/gun.gd" id="1"]
+[ext_resource type="Texture2D" path="res://assets/weapons/revolver.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Revolver"
+hand = 0
+texture = ExtResource("2")
+position = Vector2(17.4, -7.5)
+rotation_degrees = 0.0
+scale = Vector2(0.95, 0.95)
+z_index = 125
+carry_arm_swing = 0.4
+carry_pose = Vector3(0.2, 0.6, -0.4)

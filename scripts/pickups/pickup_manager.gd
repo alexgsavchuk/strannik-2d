@@ -10,7 +10,8 @@ extends Node2D
 ## ([GroundProbe], the rule for everything dropped); if the ground is lower (it was placed
 ## or hopped past an edge), it falls there.
 
-signal collected(definition: PickupDefinition, amount: int)
+## [param at]: where it was (global), for effects over it.
+signal collected(definition: PickupDefinition, amount: int, at: Vector2)
 
 ## The node that collects pickups (its origin at its feet).
 @export var collector: Node2D
@@ -21,6 +22,9 @@ signal collected(definition: PickupDefinition, amount: int)
 @export var effect_z_above: int = 200
 ## See [method wake_near].
 @export var awake_distance: float = 5000.0
+## Optional: (definition: PickupDefinition) -> bool. A pickup the collector touches is
+## left lying when this returns false (e.g. a heart while his health is full).
+var can_collect: Callable
 @export_group("Ground")
 ## Physics layers pickups rest on.
 @export_flags_2d_physics var ground_mask: int = 1
@@ -78,11 +82,43 @@ func clear() -> void:
 			_free.append(pickup)
 
 
+## Takes away every pickup resting between global x [param left] and [param right] (a
+## segment unloading) and returns the lasting ones (no lifetime: coins, not hearts), each
+## {definition, point (its rest point), z}, to [method spawn] again later.
+func take_between(left: float, right: float) -> Array[Dictionary]:
+	var kept: Array[Dictionary] = []
+	for pickup: Pickup in _pickups:
+		if not pickup.active:
+			continue
+		var point: Vector2 = pickup.get_rest_point()
+		if point.x < left or point.x >= right:
+			continue
+		if pickup.definition.lifetime <= 0.0:
+			kept.append({"definition": pickup.definition, "point": point, "z": pickup.z_index})
+		pickup.release()
+		_free.append(pickup)
+	return kept
+
+
 func get_active_count() -> int:
 	var count: int = 0
 	for pickup: Pickup in _pickups:
 		count += 1 if pickup.active else 0
 	return count
+
+
+## A jolt through the ground at [param at] (a stomp): pickups within [param radius] px
+## sideways and [param height] px up or down jump up at up to [param speed] px/s (less the
+## farther they are).
+func bump(at: Vector2, radius: float, height: float, speed: float) -> void:
+	for pickup: Pickup in _pickups:
+		if not (pickup.active and pickup.visible):
+			continue
+		var offset: Vector2 = pickup.get_rest_point() - at
+		if absf(offset.x) > radius or absf(offset.y) > height:
+			continue
+		var near: float = 1.0 - absf(offset.x) / maxf(radius, 1.0)
+		pickup.kick(speed * lerpf(0.35, 1.0, near) * _rng.randf_range(0.85, 1.15))
 
 
 ## Pickups farther than awake_distance (px along x) from [param x] (global) are hidden and
@@ -97,6 +133,10 @@ func _process(delta: float) -> void:
 	for pickup: Pickup in _pickups:
 		if pickup.active and pickup.visible:
 			pickup.tick(delta)
+			if pickup.is_expired():
+				pickup.release()
+				_free.append(pickup)
+				continue
 			if pickup.landed_speed > 0.0:
 				_play_land_sound(pickup)
 				pickup.landed_speed = 0.0
@@ -111,16 +151,20 @@ func _physics_process(_delta: float) -> void:
 		return
 	var box := Rect2(collector.global_position + collect_offset - collect_extents, collect_extents * 2.0)
 	for pickup: Pickup in _pickups:
-		if pickup.active and pickup.collectable and box.has_point(pickup.get_visual_position()):
+		if pickup.active and pickup.collectable and box.has_point(pickup.get_visual_position()) \
+				and (not can_collect.is_valid() or bool(can_collect.call(pickup.definition))):
 			_collect(pickup)
 
 
-## Lets resting pickups with nothing under their center fall to the ground below.
+## Lets resting pickups with nothing under their center fall to the ground below; popped
+## ones are checked every tick while they come down, so they never land in the air first.
 func _check_ground() -> void:
 	var space: PhysicsDirectSpaceState2D = null
 	var exclude: Array[RID] = []
 	for pickup: Pickup in _pickups:
-		if not (pickup.active and pickup.needs_ground_check and pickup.is_resting()) 				or pickup.get_age() < ground_check_delay:
+		var falling: bool = pickup.active and pickup.is_falling_from_pop()
+		if not falling and not (pickup.active and pickup.needs_ground_check and pickup.is_resting()) \
+				or pickup.get_age() < ground_check_delay:
 			continue
 		pickup.needs_ground_check = false
 		if space == null:
@@ -145,7 +189,7 @@ func _collect(pickup: Pickup) -> void:
 	_show_popup(definition, at, draw_z)
 	_sounds.play(definition.collect_sound, at, definition.collect_volume_db,
 		_rng.randf_range(definition.sound_pitch.x, definition.sound_pitch.y))
-	collected.emit(definition, definition.amount)
+	collected.emit(definition, definition.amount, at)
 
 
 ## A soft sound when a pickup on screen lands from a hop: full land_volume_db for a hard
@@ -183,6 +227,7 @@ func _burst(definition: PickupDefinition, at: Vector2, draw_z: int) -> void:
 		var flash: Dictionary = _spawn_spark(definition.collect_flash, at, Vector2.ZERO, definition.collect_flash_time,
 			definition.collect_flash_scale, draw_z, Kind.FLASH)
 		(flash.sprite as Sprite2D).rotation = _rng.randf() * TAU
+		(flash.sprite as Sprite2D).self_modulate = definition.collect_flash_color
 		flash.spin = _rng.randf_range(definition.collect_flash_spin.x, definition.collect_flash_spin.y) \
 			* (1.0 if _rng.randf() < 0.5 else -1.0)
 	if definition.collect_spark == null:
@@ -195,6 +240,7 @@ func _burst(definition: PickupDefinition, at: Vector2, draw_z: int) -> void:
 			_rng.randf_range(definition.collect_spark_time.x, definition.collect_spark_time.y),
 			_rng.randf_range(definition.collect_spark_scale.x, definition.collect_spark_scale.y), draw_z, Kind.SPARK)
 		spark.gravity = definition.collect_spark_gravity
+		(spark.sprite as Sprite2D).self_modulate = definition.collect_spark_color
 
 
 func _spawn_spark(texture: Texture2D, at: Vector2, velocity: Vector2, life: float, size: float,

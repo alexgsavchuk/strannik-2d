@@ -34,6 +34,9 @@ extends Node
 
 ## Everything drawn with sky_common.gdshaderinc.
 var _sky_users: Array[ShaderMaterial] = []
+## Average color of each sky background (texture -> Color), worked out once.
+var _averages: Dictionary = {}
+var _sky_color: Color = Color(0.5, 0.5, 0.55)
 
 
 func _ready() -> void:
@@ -75,6 +78,10 @@ func _process(_delta: float) -> void:
 		(color_filter.material as ShaderMaterial).set_shader_parameter(&"weather_saturation",
 				lerpf(1.0, overcast_saturation, overcast))
 	world_tint.color = tint
+	# The sky's overall color now (for the minimap): the two backgrounds' averages, greyed
+	# under clouds like the world.
+	var sky_now: Color = _average_color(from.background).lerp(_average_color(to.background), weight)
+	_sky_color = sky_now.lerp(Color(sky_now.get_luminance(), sky_now.get_luminance(), sky_now.get_luminance()), overcast * overcast_grey * 2.0).darkened(overcast * overcast_darken + rain * rain_darken)
 	_update_sun_light(sun_position, sun_color, lerpf(from.sun_energy, to.sun_energy, weight) * visibility)
 	var parameters: Dictionary[StringName, Variant] = {
 		&"sky_a": from.background,
@@ -94,6 +101,36 @@ func _process(_delta: float) -> void:
 		for parameter: StringName in parameters:
 			material.set_shader_parameter(parameter, parameters[parameter])
 	flare.visible = visibility > 0.0 and flare_strength > 0.0
+
+
+## The sky's overall color right now (its painted background, averaged, under the clouds).
+func get_sky_color() -> Color:
+	return _sky_color
+
+
+## The tint the world is drawn with right now (time of day and clouds).
+func get_world_tint() -> Color:
+	return world_tint.color
+
+
+func _average_color(texture: Texture2D) -> Color:
+	if texture == null:
+		return _sky_color
+	if _averages.has(texture):
+		return _averages[texture]
+	var image: Image = texture.get_image()
+	var average := Color(0.0, 0.0, 0.0)
+	if image != null:
+		if image.is_compressed():
+			image.decompress()
+		image.convert(Image.FORMAT_RGBA8)
+		image.resize(16, 16, Image.INTERPOLATE_BILINEAR)
+		for y: int in 16:
+			for x: int in 16:
+				average += image.get_pixel(x, y) / 256.0
+		average.a = 1.0
+	_averages[texture] = average
+	return average
 
 
 ## The world tint under clouds: greyer and darker.

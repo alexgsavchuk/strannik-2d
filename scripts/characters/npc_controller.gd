@@ -94,7 +94,6 @@ enum Fidget { SCRATCH_HEAD, STRETCH, HANDS_ON_HIPS, LOOSEN_ARMS, CHECK_BELT }
 ## While it fights, its name, health bar and health stay shown (trial, 2026-12-07; off:
 ## only after hits, as before).
 @export var bar_while_fighting: bool = true
-@export var ragdoll_settings: RagdollSettings = preload("res://resources/characters/ragdoll_settings.tres")
 ## A wall this close (px, at size 1) ahead or behind rules out toppling that way.
 @export var death_wall_distance: float = 90.0
 ## Once the ragdoll comes to rest, the body lies corpse_time (s), then fades out over
@@ -133,8 +132,6 @@ var _eye_height: float = EYE_HEIGHT
 var _limits: Vector2 = Vector2(-INF, INF)
 ## Who hit it last (untyped: may be freed).
 var _attacker: Variant = null
-var max_health: float = 60.0
-var health: float = 60.0
 var _health_bar: HealthBar
 var _ragdoll: Ragdoll = null
 var _physics_ragdoll: PhysicsRagdoll = null
@@ -187,6 +184,25 @@ var _draw_delay: float = 0.0
 ## Flanking: going round to the target's other side (+1: his right, -1: his left; 0: not).
 var _flank_side: float = 0.0
 var _flank_timer: float = 1.0
+## A gunner (NpcDefinition.gun_chance): carries the gun instead of a weapon and shield.
+var _has_gun: bool = false
+## Gunner: the distance it likes to keep, seconds still to aim, shots left in this burst,
+## and where it aims off the target's chest for the next shot.
+var _gun_want: float = 400.0
+var _aim_left: float = 0.0
+var _burst_left: int = 1
+var _aim_offset: Vector2 = Vector2.ZERO
+## Gunner: whether it had a clear shot when last on the ground (kept through a jump, so it
+## doesn't turn back mid-air the moment it glimpses him).
+var _shot_clear: bool = false
+## Getting brave (NpcDefinition.leap_chance): seconds to the next roll, and seconds left
+## of a leap down to the target (it runs at him and jumps off drops up to leap_height).
+var _leap_timer: float = 1.0
+var _leaping: float = 0.0
+## Gunner with a sword too (NpcDefinition.hybrid_chance), and whether it fights with the
+## sword now (the target is close).
+var _hybrid: bool = false
+var _melee_mode: bool = false
 
 
 ## Sets up this member after it's added to the tree: its look (a random head and outfit
@@ -206,7 +222,7 @@ func setup(def: NpcDefinition, home: float, seed_value: int) -> void:
 	_health_bar.follow = rig
 	_health_bar.offset = Vector2(0.0, -(EYE_HEIGHT + 38.0) * body_size)
 	_health_bar.title = def.name_variants[_rng.randi_range(0, def.name_variants.size() - 1)] 		if not def.name_variants.is_empty() else def.display_name
-	_health_bar.z_index = RigPainter.RIG_Z + 60  # over its own body (relative to its depth)
+	# Drawn on its own UI canvas layer (HealthBar.ui_layer), over the world and its overlays.
 	add_to_group(&"npcs")
 	rig.z_index = draw_offset
 	add_child(_health_bar)
@@ -228,7 +244,10 @@ func setup(def: NpcDefinition, home: float, seed_value: int) -> void:
 			var belt: GearDefinition = def.belts[_rng.randi_range(0, def.belts.size() - 1)]
 			if belt != null:
 				equipment.equip(belt)
-	_has_shield = def.shield != null and _rng.randf() < def.shield_chance
+	_has_gun = def.gun != null and _rng.randf() < def.gun_chance
+	_hybrid = _has_gun and def.weapon != null and _rng.randf() < def.hybrid_chance
+	_has_shield = not _has_gun and def.shield != null and _rng.randf() < def.shield_chance
+	_gun_want = _rng.randf_range(def.gun_distance.x, def.gun_distance.y)
 	_run_pace = _rng.randf_range(def.run_pace.x, def.run_pace.y)
 	_walk_pace = _rng.randf_range(def.walk_pace.x, def.walk_pace.y)
 	_pace_rate = _rng.randf_range(0.5, 1.2)
@@ -272,7 +291,7 @@ func _read_intent() -> void:
 		_sight_timer -= delta
 		if _sight_timer <= 0.0:
 			_sight_timer = 0.25
-			if _sees(player):
+			if _sees(player) and not _is_down(player):
 				notice(player)
 	if _notice_target != null and _act != Act.DEAD:
 		_notice_left -= delta
@@ -422,11 +441,15 @@ func _die(hit: MeleeHit) -> void:
 	collision_layer = 0  # nothing can hit it any more
 	died.emit(self)
 	if physics_ragdoll:
+		# A kill shot only takes the head off if it struck the head (above the neck, where the
+		# head bone starts; taken before the ragdoll moves anything).
+		var head_bone: Node2D = rig.find_child("Head") as Node2D
+		var can_behead: bool = not hit.shot or (head_bone != null and hit.point.y < head_bone.global_position.y)
 		var speed: float = knockback_speed(hit.knockback_distance / maxf(rig.size, 0.5), hit.knockback_lift, 0.3)
 		var push := Vector2(speed * signf(hit.knockback_distance), -speed * maxf(hit.knockback_lift, 0.0))
 		var ragdoll: PhysicsRagdoll = die_as_ragdoll(RagdollHit.make(hit.point, push,
 				RagdollHit.Kind.HEAVY if hit.heavy else RagdollHit.Kind.MELEE))
-		if definition != null and randf() < definition.decapitation_chance:
+		if definition != null and can_behead and randf() < definition.decapitation_chance:
 			_decapitate(ragdoll, signf(hit.knockback_distance))
 		return
 	if not death_animations_enabled or (throw_on_heavy_kill and hit.heavy):
@@ -487,6 +510,11 @@ func kill_with(hit: RagdollHit) -> PhysicsRagdoll:
 		_health_bar.set_health(0.0, max_health, true)
 	died.emit(self)
 	return die_as_ragdoll(hit)
+
+
+## Its physics ragdoll once dead (null before, or for the older kind of death).
+func get_physics_ragdoll() -> PhysicsRagdoll:
+	return _physics_ragdoll if is_instance_valid(_physics_ragdoll) else null
 
 
 ## Dies as a physics ragdoll ([PhysicsRagdoll]) hit by [param hit] (may be null). Also
@@ -771,13 +799,16 @@ func notice(target: Node2D) -> void:
 ## Starts fighting [param target] (draws its weapon and shield). Nothing if it is dead,
 ## has no weapon, or is already fighting.
 func aggro(target: Node2D) -> void:
-	if _act == Act.DEAD or target == null or definition == null or definition.weapon == null \
+	if _act == Act.DEAD or target == null or definition == null or _weapon() == null \
 			or _combat == null or _target != null:
 		return
 	_target = target
 	_notice_target = null
 	_lost_time = 0.0
 	_attack_wait = _rng.randf_range(0.3, 0.8)  # draws first
+	_burst_left = _rng.randi_range(definition.burst.x, definition.burst.y)
+	_melee_mode = _hybrid and absf(target.global_position.x - global_position.x) < definition.sword_distance
+	_aim_left = _rng.randf_range(definition.aim_time.x, definition.aim_time.y)
 	_walk_first = _rng.randf_range(definition.walk_first_time.x, definition.walk_first_time.y) 		if _rng.randf() < definition.walk_first_chance else 0.0
 	_want_timer = 0.0
 	if _act == Act.CHAT or _act == Act.LISTEN:
@@ -795,10 +826,51 @@ func aggro(target: Node2D) -> void:
 	aggroed.emit(self, target)
 
 
-## Draws its weapon (and shield, if it has one), animated.
+## What it fights with: its gun if it is a gunner, otherwise its weapon.
+func _weapon() -> HandItem:
+	if definition == null:
+		return null
+	return definition.gun if _has_gun and not _melee_mode else definition.weapon
+
+
+## Whether it carries a gun (a gunner).
+func is_gunner() -> bool:
+	return _has_gun
+
+
+## Whether it is a hybrid gunner (a sword for close fighting too).
+func is_hybrid() -> bool:
+	return _hybrid
+
+
+## Hybrid gunner: the sword when the target comes within sword_distance, the gun again once
+## he is beyond gun_distance_back (not mid-swing); swapped in one motion.
+func _pick_hybrid_weapon(dist: float) -> void:
+	var want_melee: bool = _melee_mode
+	if not _melee_mode and dist < definition.sword_distance:
+		want_melee = true
+	elif _melee_mode and dist > definition.gun_distance_back:
+		want_melee = false
+	if want_melee == _melee_mode or _combat.is_busy():
+		return
+	_melee_mode = want_melee
+	_combat.cancel_attack()
+	_combat.attack_held = false
+	_combat.block_held = false
+	_hold_left = 0.0
+	_flank_side = 0.0
+	if _draw_delay <= 0.0:
+		_combat.draw(_weapon())
+	if want_melee:
+		_attack_wait = maxf(_attack_wait, 0.45)  # the swap first
+	else:
+		_aim_left = _rng.randf_range(definition.aim_time.x, definition.aim_time.y)
+
+
+## Draws its weapon or gun (and shield, if it has one), animated.
 func _draw_weapons() -> void:
 	_draw_delay = 0.0
-	_combat.draw(definition.weapon)
+	_combat.draw(_weapon())
 	if _has_shield:
 		_combat.draw(definition.shield)
 
@@ -828,6 +900,18 @@ func _alert(target: Node2D, mates_only: bool) -> void:
 		npc.notice(target)
 
 
+## Whether it has died (its body may still be lying there).
+func is_dead() -> bool:
+	return _act == Act.DEAD
+
+
+## Whether [param target] (the player) lies dead, or is just back up (see
+## PlayerController.is_spared): either way, left alone.
+func _is_down(target: Node2D) -> bool:
+	var other := target as PlayerController
+	return other != null and other.is_spared()
+
+
 ## Whether [param target] is within its aggro range (and not far above or below).
 func _sees(target: Node2D) -> bool:
 	if not is_instance_valid(target) or definition == null:
@@ -840,6 +924,8 @@ func _sees(target: Node2D) -> bool:
 func _calm() -> void:
 	_target = null
 	_draw_delay = 0.0
+	_melee_mode = false
+	_leaping = 0.0
 	if _health_bar != null:
 		_health_bar.set_pinned(false)
 	_hold_left = 0.0
@@ -856,7 +942,7 @@ func _calm() -> void:
 ## One tick of a fight: watch, block, attack, and move (chase or kite).
 func _fight(delta: float) -> void:
 	var def: NpcDefinition = definition
-	if not is_instance_valid(_target):
+	if not is_instance_valid(_target) or _is_down(_target):
 		_calm()
 		return
 	var target: Node2D = _target
@@ -887,6 +973,11 @@ func _fight(delta: float) -> void:
 		move_input = _clear_way(-float(_dir) * lerpf(0.4, 0.9, left), to.y)
 		if _reel <= 0.0:
 			rig.torso_offset = 0.0
+		return
+	if _hybrid:
+		_pick_hybrid_weapon(dist)
+	if _has_gun and not _melee_mode:
+		_shoot(delta, target, to, dist)
 		return
 	var reach: float = def.reach * rig.size
 	_want_timer -= delta
@@ -966,6 +1057,10 @@ func _fight(delta: float) -> void:
 		var spread: float = _spread_from(target)
 		if spread != 0.0:
 			move = spread * 0.8  # not standing on another fighter
+	_update_leap(delta, to)
+	if _leaping > 0.0:
+		move = float(_dir)  # brave: straight at him, off the edge
+		wants_run = true
 	move_input = _clear_way(move, to.y)
 	# Kept from going to it: jumps if it is up there (a ledge, a one-way mesa top).
 	_stuck = move * float(_dir) > 0.0 and move_input == 0.0
@@ -975,6 +1070,104 @@ func _fight(delta: float) -> void:
 		jump_pressed = true
 		_hold_jump = 0.35
 		move_input = float(_dir)
+
+
+## A gunner's tick of a fight: keeps its distance (closing in, or backing off when he comes
+## near), aims when it has a clear line to him within shoot_range, and fires short bursts,
+## each shot aimed a little off (aim_error). The gun reloads by itself when empty.
+func _shoot(delta: float, target: Node2D, to: Vector2, dist: float) -> void:
+	var def: NpcDefinition = definition
+	var chest: Vector2 = _face_of(target) + Vector2(0.0, 45.0)
+	_look = chest + _aim_offset
+	_want_timer -= delta
+	if _want_timer <= 0.0:
+		_want_timer = _rng.randf_range(1.5, 3.5)
+		_gun_want = _rng.randf_range(def.gun_distance.x, def.gun_distance.y)
+	var armed: bool = _combat.get_held(HandItem.Hand.MAIN) == def.gun
+	var grounded: bool = is_on_floor()
+	if grounded:
+		_shot_clear = dist <= def.shoot_range and _clear_shot(chest)
+	var clear: bool = _shot_clear
+	# Ranged only, with him right on top of it: backs off at full pace (an aimed walk is
+	# slow) and keeps firing from the hip.
+	var fleeing: bool = not _hybrid and dist < def.flee_distance and grounded
+	var aiming: bool = armed and clear and grounded and not fleeing
+	_combat.block_held = aiming
+	_attack_wait -= delta
+	if fleeing and armed and clear:
+		if _attack_wait <= 0.0:
+			_combat.press_attack()
+			_aim_offset = Vector2(0.0, _rng.randf_range(-def.aim_error, def.aim_error))
+			_attack_wait = _rng.randf_range(def.burst_gap.x, def.burst_gap.y) * 2.0
+	elif aiming:
+		_aim_left -= delta
+		if _aim_left <= 0.0 and _attack_wait <= 0.0 and _combat.is_aiming():
+			_combat.press_attack()
+			_aim_offset = Vector2(0.0, _rng.randf_range(-def.aim_error, def.aim_error))
+			_burst_left -= 1
+			if _burst_left > 0:
+				_attack_wait = _rng.randf_range(def.burst_gap.x, def.burst_gap.y)
+			else:
+				_burst_left = _rng.randi_range(def.burst.x, def.burst.y)
+				_attack_wait = _rng.randf_range(def.burst_pause.x, def.burst_pause.y)
+	else:
+		_aim_left = _rng.randf_range(def.aim_time.x, def.aim_time.y)  # aims afresh
+	# Move: no clear shot, it closes in; otherwise keeps about _gun_want away.
+	var move: float = 0.0
+	var wobble: float = 1.0 + def.pace_wobble * sin(Time.get_ticks_msec() * 0.001 * _pace_rate + _pace_phase)
+	_walk_first = maxf(_walk_first - delta, 0.0)
+	var far: float = _gun_want + 80.0 if clear else def.min_distance * rig.size + 40.0
+	if fleeing:
+		move = -float(_dir) * minf(_walk_pace * wobble * 1.15, 1.0)
+	elif dist > far:
+		var running: bool = not aiming and _walk_first <= 0.0 and dist > far + def.run_distance * 0.5
+		move = float(_dir) * minf((_run_pace if running else _walk_pace) * wobble, 1.0)
+		wants_run = running
+	elif dist < _gun_want * 0.6 and grounded:
+		move = -float(_dir) * minf(_walk_pace * wobble, 1.0)  # backs off, still facing him
+	elif not aiming:
+		var spread: float = _spread_from(target)
+		if spread != 0.0:
+			move = spread * 0.8
+	move_input = _clear_way(move, to.y)
+	_stuck = move * float(_dir) > 0.0 and move_input == 0.0
+	_jump_wait -= delta
+	if _stuck and to.y < -40.0 and is_on_floor() and _jump_wait <= 0.0:
+		_jump_wait = 1.2
+		jump_pressed = true
+		_hold_jump = 0.35
+		move_input = float(_dir)
+
+
+## Whether a shot from its gun arm toward [param point] would get there (no terrain in the
+## way; one-way tops count as bullets see them).
+func _clear_shot(point: Vector2) -> bool:
+	var from: Vector2 = global_position + Vector2(0.0, -_eye_height * 0.75)
+	var space: PhysicsDirectSpaceState2D = get_world_2d().direct_space_state
+	var exclude: Array[RID] = [get_rid()]
+	return PlayerCombat._shot_ray(space, from, point, GroundProbe.GROUND_MASK, exclude).is_empty()
+
+
+## Melee fighter well above the target (more than chase_step_down: it wouldn't follow him
+## down): now and then it gets brave and leaps down to him (see NpcDefinition.leap_chance).
+## The leap lasts until it has come down to him (or 2.5 s).
+func _update_leap(delta: float, to: Vector2) -> void:
+	var def: NpcDefinition = definition
+	if _leaping > 0.0:
+		_leaping -= delta
+		if is_on_floor() and to.y < chase_step_down * 0.5 and _leaping < 2.2:
+			_leaping = 0.0  # down with him
+		return
+	if not is_on_floor() or to.y <= chase_step_down or absf(to.x) > def.aggro_range:
+		_leap_timer = _rng.randf_range(def.leap_check.x, def.leap_check.y)
+		return
+	_leap_timer -= delta
+	if _leap_timer > 0.0:
+		return
+	_leap_timer = _rng.randf_range(def.leap_check.x, def.leap_check.y)
+	if _rng.randf() < def.leap_chance:
+		_leaping = 2.5
+		_flank_side = 0.0
 
 
 ## Running round to the target's other side (see NpcDefinition.flank_chance): runs at him and
@@ -1075,6 +1268,15 @@ func _clear_way(move: float, target_dy: float) -> float:
 		collision_mask, [get_rid()])
 	query.hit_from_inside = true
 	if get_world_2d().direct_space_state.intersect_ray(query).is_empty():
+		if _leaping > 0.0 and toward and definition != null:
+			# Brave: off the edge if there's ground within leap_height, with a little hop.
+			var deep := PhysicsRayQueryParameters2D.create(at + Vector2(0.0, -20.0),
+				at + Vector2(0.0, definition.leap_height), collision_mask, [get_rid()])
+			deep.hit_from_inside = true
+			if not get_world_2d().direct_space_state.intersect_ray(deep).is_empty():
+				jump_pressed = true
+				_hold_jump = 0.12
+				return move
 		return 0.0
 	return move
 

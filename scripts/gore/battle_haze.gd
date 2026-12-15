@@ -11,6 +11,9 @@ extends Node2D
 ## breathe slowly. [method clear] removes them (a new world).
 
 @export var texture: Texture2D
+## Colour the texture is drawn in (white keeps its own; gun smoke uses a white texture
+## tinted grey).
+@export var tint: Color = Color.WHITE
 @export_range(0.0, 1.0) var max_alpha: float = 0.14
 ## Heat a blow adds: this plus up to the same again by its strength (0..1).
 @export var heat_per_blow: float = 0.6
@@ -84,6 +87,7 @@ func _new_cloud(at: Vector2) -> Dictionary:
 	for i: int in 2:
 		var sprite := Sprite2D.new()
 		sprite.texture = texture
+		sprite.self_modulate = tint
 		sprite.z_index = z
 		sprite.flip_h = i == 1
 		sprite.scale = Vector2.ONE * _rng.randf_range(cloud_scale.x, cloud_scale.y)

@@ -16,8 +16,8 @@ extends Node
 ## own blows left, and the reddening at its most.
 @export var per_hurt: float = 0.07
 @export_range(0.0, 1.0) var hurt_max_tint: float = 0.4
-@export var fade_delay: float = 25.0
-@export var fade_time: float = 150.0
+@export var fade_delay: float = 12.0
+@export var fade_time: float = 60.0
 
 var _rig: HumanoidRig
 var _amount: float = 0.0

@@ -55,6 +55,9 @@ extends Resource
 @export_range(0.0, 1.0) var second_tier_chance: float = 0.5
 @export_range(3, 12) var mesa_width_min: int = 3
 @export_range(3, 12) var mesa_width_max: int = 6
+## Fewest empty columns between mesas of different depths whose tops are at the same height
+## (closer, they'd look like one continuous shelf).
+@export_range(1, 8) var mesa_level_gap: int = 3
 
 @export_group("Props")
 ## Chance per plateau of a decorative crate stack.

@@ -24,6 +24,7 @@ var _cover: float = 0.0
 var _rain: float = 0.0
 var _timer: float = 0.0
 var _test_rain: bool = false
+var _held: bool = false
 var _wander_before: bool = true
 
 
@@ -34,6 +35,17 @@ func _ready() -> void:
 	_cover = stages[_index].cover
 	_rain = stages[_index].rain
 	_timer = _duration()
+
+
+## Held (e.g. in Nav): no rain and a clear sky reported (get_rain, get_cover), and the
+## weather itself stands still, so it is as it was when let go.
+func set_held(on: bool) -> void:
+	_held = on
+	process_mode = Node.PROCESS_MODE_DISABLED if on else Node.PROCESS_MODE_INHERIT
+
+
+func is_held() -> bool:
+	return _held
 
 
 func _process(delta: float) -> void:
@@ -56,12 +68,12 @@ func _process(delta: float) -> void:
 
 ## Sky cover, 0 (clear) to 1 (overcast). Changes gradually.
 func get_cover() -> float:
-	return _cover
+	return 0.0 if _held else _cover
 
 
 ## Rain, 0 (dry) to 1 (downpour). Changes gradually.
 func get_rain() -> float:
-	return _rain
+	return 0.0 if _held else _rain
 
 
 func get_stage() -> WeatherStage:

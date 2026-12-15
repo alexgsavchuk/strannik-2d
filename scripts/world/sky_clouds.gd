@@ -76,6 +76,10 @@ const BLUR_SHADER: Shader = preload("res://assets/shaders/cloud_blur.gdshader")
 ## Each cloud's speed swells and eases off by this share over 12–40 s, so they don't
 ## look locked together (small enough that nearer clouds still outpace farther ones).
 @export var speed_wobble: float = 0.12
+## Bring new clouds in from the side they are flowing in from on screen, counting the
+## camera's movement (their drift minus their parallax shift), not just upwind. For a
+## camera that can outrun the clouds (Nav), so clouds keep coming whichever way it goes.
+@export var follow_flow: bool = false
 
 
 class _Cloud:
@@ -96,6 +100,7 @@ var _timer: float = 0.0
 var _last_camera: Vector2 = Vector2.ZERO
 var _has_camera_position: bool = false
 var _last_texture: int = -1
+var _flow: float = 0.0  # how the clouds move across the screen (px/s, + right), smoothed
 
 
 func _ready() -> void:
@@ -125,6 +130,11 @@ func _process(delta: float) -> void:
 	var direction: float = _direction()
 	var strength: float = maxf(absf(wind.get_force()) if wind else 0.0, calm_force)
 	var camera_shift: Vector2 = _camera_shift()
+	if delta > 0.0:
+		var drift: float = direction * lerpf(speed_range.x, speed_range.y, 0.5) * strength
+		var flow: float = drift - camera_shift.x / delta * lerpf(parallax_range.x, parallax_range.y, 0.5)
+		_flow = lerpf(_flow, flow, 1.0 - exp(-3.0 * delta))
+	var way: float = (signf(_flow) if _flow != 0.0 else direction) if follow_flow else direction
 	var color: Color = _tint()
 	var daylight: float = _daylight()
 	var cover: float = weather.get_cover() if weather else 0.5
@@ -160,11 +170,23 @@ func _process(delta: float) -> void:
 			continue
 		cloud.fade = minf(cloud.fade + delta / fade_time, 1.0)
 		# Fade out on the way off screen: by how far its centre is past the downwind edge.
-		var past: float = (sprite.position.x - screen.x) if direction > 0.0 else -sprite.position.x
+		var past: float = (sprite.position.x - screen.x) if way > 0.0 else -sprite.position.x
 		var leaving: float = 1.0 - clampf(past / half, 0.0, 1.0)
 		var alpha: float = clampf(cloud.opacity * lerpf(night_opacity, day_opacity, daylight) * cover_opacity, 0.0, 1.0) \
 				* smoothstep(0.0, 1.0, cloud.fade) * leaving
 		sprite.modulate = Color(color.r, color.g, color.b, alpha)
+
+
+## Clears the sky and lays start_clouds across it at once (e.g. a scene shown suddenly:
+## Nav).
+func fill() -> void:
+	for cloud: _Cloud in _clouds:
+		cloud.active = false
+		cloud.sprite.visible = false
+	for i: int in mini(randi_range(start_clouds.x, start_clouds.y), max_clouds):
+		_spawn(true)
+	_timer = randf_range(interval.x, interval.y)
+	_has_camera_position = false
 
 
 ## Starts a free cloud: off screen upwind, or (on_screen) anywhere across the sky.
@@ -198,7 +220,10 @@ func _spawn(on_screen: bool) -> void:
 		sprite.position = Vector2(randf_range(0.0, screen.x), y)
 		cloud.fade = randf_range(0.3, 1.0)
 	else:
-		var x: float = -half if _direction() > 0.0 else screen.x + half
+		var from_left: bool = _direction() > 0.0
+		if follow_flow and _flow != 0.0:
+			from_left = _flow > 0.0
+		var x: float = -half if from_left else screen.x + half
 		sprite.position = Vector2(x, y)
 		cloud.fade = 0.0
 	sprite.modulate.a = 0.0

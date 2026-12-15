@@ -15,7 +15,7 @@ _Ported from the 3D project (`strannik-2`) on 2026-12-01 and adapted for 2D. The
 ## 2. Aiming (decided)
 
 - **Free 360° mouse aim:** the Strannik's arms (and head) rotate toward the cursor; guns fire toward the cursor.
-- **Cursor** (decided 2026-12-02, replacing "a crosshair cursor"): a custom arrow cursor (white inside, black outline) replaces the system pointer, and becomes a hand over an interactable within reach. **TBD:** whether aiming a gun switches to a crosshair.
+- **Cursor** (decided 2026-12-02, replacing "a crosshair cursor"): a custom arrow cursor (white inside, black outline) replaces the system pointer, and becomes a hand over an interactable within reach. **Reticle** (decided 2026-12-09, resolves "whether aiming a gun switches to a crosshair"): while shooting or aiming a gun, a reticle replaces the cursor: a centre dot and a ring sized by the current spread, faintly filled, whose ring shows the loaded rounds.
 - **TBD:** how controller aiming will work later (right stick).
 
 ## 3. Interaction (decided, adapted)
@@ -30,16 +30,26 @@ Mouse and keyboard first; controller support later. All input goes through input
 
 ## 5. Combat toolkit (decided)
 
-- **Guns** — core of the bullet-storm combat; mix of traditional and early-industrial firearms.
+- **Guns** — core of the bullet-storm combat; mix of traditional and early-industrial firearms. The first is the **Revolver** (decided 2026-12-09): one-handed, one shot per click, hitting instantly where it points. **Aiming** steadies the shot: a tighter spread, a bit more camera reach toward the cursor, slower walking and no running. Firing from the hip stays possible, just less accurate.
 - **Melee** — a real part of combat, not just a backup (blades, axes, etc.).
 - **Shield** — held in the off (left) hand and raised toward the cursor to block (decided 2026-12-02). A raised shield stops blows from the front, for the player and enemies alike; a heavy blow breaks the block: no damage, but the shield is knocked down for a moment and the blocker is pushed back (decided 2026-12-07). A blow on a shield plays a shield impact sound instead of dealing damage, both ways (decided 2026-12-07). **TBD:** whether it deflects projectiles.
 - **Folk magic** — god-granted abilities tied to the faction/favor system (`factions.md`).
 - **Jetpack** — limited fuel; for horizontal and vertical traversal and in combat.
 
-**Quick belt** (decided 2026-12-02, replaces "1 = sword, 2 = pistol, one weapon in hand at a time"): the number keys 1–0 are a quick belt whose contents the player chooses (weapons, shields, later guns). Pressing a slot draws its item; pressing it again puts it away. A one-handed weapon goes in the right hand and a shield in the left, and both can be out at once. **Quick bar** (decided 2026-12-07): four belt slots, numbered 1–4, always shown at the bottom middle of the screen; an item in hand is framed. Only weapons and shields go on the belt. Items move between belt slots and to and from the backpack like any slot; double-clicking a belt item puts it in the backpack, and double-clicking a weapon or shield in the backpack puts it on the first free belt slot. Putting an item on the belt draws it into the hand at once (the usual draw animation). The player starts with an Iron Sword and a Buckler in the backpack and an empty belt.
+**Quick belt** (decided 2026-12-02, replaces "1 = sword, 2 = pistol, one weapon in hand at a time"): the number keys 1–0 are a quick belt whose contents the player chooses (weapons, shields and guns). Pressing a slot draws its item; pressing it again puts it away. A one-handed weapon goes in the right hand and a shield in the left, and both can be out at once. **Quick bar** (decided 2026-12-07; ten slots since 2026-12-08): ten belt slots, numbered 1–9 and 0, always shown at the bottom middle of the screen; an item in hand is framed. Only weapons, shields and guns go on the belt (guns added 2026-12-09). Items move between belt slots and to and from the backpack like any slot; double-clicking a belt item puts it in the backpack, and double-clicking a weapon or shield in the backpack puts it on the first free belt slot. Putting an item on the belt draws it into the hand at once (the usual draw animation). The player starts with an Iron Sword, a Buckler and a Revolver (added 2026-12-09) on belt slots 1–3, none drawn (since 2026-12-09; until then in the backpack with an empty belt).
 - **Drawing** (decided 2026-12-02): items come out of and go back into the backpack, with a reach-over-the-shoulder animation.
 - **Melee aim** (decided 2026-12-02): swings aim toward the cursor; blocking raises the shield toward it.
-- **Melee attacks** (decided 2026-12-02): a left click is a quick swing; holding left winds up a heavy swing, released on letting go. Holding right blocks with a shield; without a shield it does nothing (the sword-only parry was removed 2026-12-02). The player can't run while blocking or winding up. Getting hit breaks off a wind-up (decided 2026-12-07). A carried sword keeps the arm from swinging much when moving.
+- **Mouse buttons follow the hands** (decided 2026-12-09, replaces "holding right blocks with a shield; without a shield it does nothing"): left click always uses the main-hand or two-handed item (quick swing, fire, or dig). Right click uses the off-hand item if there is one; if the off hand is empty, it does the main item's secondary action instead.
+
+  | In hand | Left | Right |
+  |---|---|---|
+  | Sword + shield | Swing (hold for heavy) | Block |
+  | Sword alone | Swing | Nothing |
+  | Pistol + shield | Fire | Block |
+  | Pistol alone | Fire | Aim |
+  | Rifle / shotgun | Fire | Aim |
+  | Lantern + pistol | Fire | Raise lantern (light farther) |
+- **Melee attacks** (decided 2026-12-02): a left click is a quick swing; holding left winds up a heavy swing, released on letting go. Holding right blocks with a shield (the sword-only parry was removed 2026-12-02). The player can't run while blocking or winding up. Getting hit breaks off a wind-up (decided 2026-12-07). A carried sword keeps the arm from swinging much when moving.
 
 **TBD:** Whether melee and guns can be used without swapping (e.g. a quick melee key); what a gun + melee + shield loadout looks like on the controls; jetpack flavor (e.g. steam/diesel early-industrial tech fits the setting), fuel refill rules, upgrades.
 

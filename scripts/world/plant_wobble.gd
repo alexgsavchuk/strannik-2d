@@ -55,6 +55,12 @@ func add_world(other: GeneratedWorld) -> void:
 	_collect.call_deferred()
 
 
+## Stops wobbling [param other]'s bushes now (it is about to be freed bit by bit).
+func remove_world(other: GeneratedWorld) -> void:
+	_worlds.erase(other)
+	_collect()
+
+
 func _collect() -> void:
 	_bushes.clear()
 	for each: GeneratedWorld in _worlds:
@@ -108,6 +114,23 @@ func _physics_process(delta: float) -> void:
 			_lean[i] = 0.0
 			_lean_speed[i] = 0.0
 		bush.skew = _lean[i]
+
+
+## A jolt through the ground at [param at] (a stomp): bushes within [param radius] px
+## sideways and [param height] px up or down get a kick of [param kick] rad/s (less the
+## farther they are), leaning away from it.
+func shake(at: Vector2, radius: float, height: float, kick: float) -> void:
+	for i: int in _bushes.size():
+		var entry: Variant = _bushes[i]
+		if not is_instance_valid(entry):
+			continue
+		var bush: Sprite2D = entry
+		var offset: Vector2 = bush.global_position - at
+		if absf(offset.x) > radius or absf(offset.y) > height:
+			continue
+		var near: float = 1.0 - absf(offset.x) / maxf(radius, 1.0)
+		var side: float = signf(offset.x) if absf(offset.x) > 8.0 else (1.0 if randf() < 0.5 else -1.0)
+		_lean_speed[i] += side * kick * near * randf_range(0.8, 1.2)
 
 
 ## The sword swept from its last tick to [param grip]–[param tip]: bushes it passes

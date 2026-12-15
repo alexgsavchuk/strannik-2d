@@ -27,6 +27,9 @@ signal closing_started
 @export var home_margin: Vector2 = Vector2.ZERO
 ## Drag by the whole panel (its opaque pixels) instead of the title band.
 @export var drag_whole: bool = false
+## Always at its home spot (home_corner): it can't be dragged, and goes back there when the
+## screen's size or shape changes (the quick bar, the minimap).
+@export var fixed: bool = false
 
 @export_group("Title band")
 ## Height (texture px) of the dark band at the top that holds the title and X.
@@ -209,7 +212,7 @@ func _gui_input(event: InputEvent) -> void:
 	if button != null and button.pressed:
 		background_pressed.emit()
 	if button != null and button.button_index == MOUSE_BUTTON_LEFT:
-		if button.pressed and (drag_whole or button.position.y < px(Vector2(0.0, title_band)).y):
+		if button.pressed and not fixed and (drag_whole or button.position.y < px(Vector2(0.0, title_band)).y):
 			_dragging = true
 			_grab = button.global_position - position
 		elif not button.pressed:

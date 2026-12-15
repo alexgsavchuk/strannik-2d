@@ -170,6 +170,10 @@ var knock_direction: float = 0.0
 @export var flash_color: Color = Color(1.0, 1.0, 1.0)
 @export_range(0.0, 1.0) var flash_amount: float = 0.85
 @export var flash_time: float = 0.15
+## The running flash's length (s) and strength: flash_time and flash_amount unless flash()
+## was given others.
+var _flash_length: float = 0.15
+var _flash_strength: float = 0.85
 
 @export_group("Landing bounce")
 ## Squash of the whole sprite (share of its height) on the hardest landing; it springs
@@ -178,6 +182,12 @@ var knock_direction: float = 0.0
 ## Spring stiffness (1/s²) and damping ratio (below 1 overshoots into a stretch).
 @export var bounce_stiffness: float = 420.0
 @export_range(0.05, 1.0) var bounce_damping: float = 0.35
+## A stomp landing (notify_stomped): extra squash (share of height) at full strength, on
+## top of the landing's, springing back up into a stretch; for stomp_spring_time s the
+## spring is damped only stomp_damping (bouncier: a clearer stretch and settle).
+@export_range(0.0, 0.5) var stomp_squash: float = 0.22
+@export_range(0.05, 1.0) var stomp_damping: float = 0.2
+@export var stomp_spring_time: float = 0.6
 
 var _bones: Array[Bone2D] = []
 ## Each bone's global transform after the last pose and the one before (BONES order), so a
@@ -185,6 +195,8 @@ var _bones: Array[Bone2D] = []
 var _bones_now: Array[Transform2D] = []
 var _bones_before: Array[Transform2D] = []
 var _rest: PackedFloat32Array
+## Each bone's position as set up (the rig only turns bones; a ragdoll moves them).
+var _rest_positions: PackedVector2Array = []
 var _library: AnimationLibrary
 var _tracks: Dictionary = {}  # StringName -> PackedInt32Array (track per pose slot, -1 = none)
 var _phase: float = 0.0
@@ -207,6 +219,7 @@ var _land_strength: float = 0.0
 var _look: float = 0.0
 var _squash: float = 0.0
 var _squash_velocity: float = 0.0
+var _springy: float = 0.0  # s left of the stomp's bouncier spring
 var _arm_overrides: Dictionary = {}  # &"Front"/&"Back" -> [shoulder, elbow, wrist, weight]
 var _walk_speed: float = 130.0
 var _run_speed: float = 340.0
@@ -241,6 +254,9 @@ func _ready() -> void:
 	for bone_name: StringName in BONES:
 		_bones.append(find_child(String(bone_name)) as Bone2D)
 	_rest = _current_pose()
+	_rest_positions.clear()
+	for bone: Bone2D in _bones:
+		_rest_positions.append(bone.position)
 	_library = _player.get_animation_library(LIBRARY)
 	for anim_name: StringName in _library.get_animation_list():
 		_index_tracks(anim_name)
@@ -252,6 +268,13 @@ func _ready() -> void:
 ## [param strength] 0..1.
 func notify_bumped(strength: float) -> void:
 	_squash_velocity += bounce_squash * 0.35 * clampf(strength, 0.0, 1.0) * sqrt(bounce_stiffness) * 1.4
+
+
+## Call when a stomp lands, [param strength] 0..1: a deeper squash that springs back into a
+## stretch (more the stronger the stomp).
+func notify_stomped(strength: float) -> void:
+	_squash_velocity += stomp_squash * clampf(strength, 0.0, 1.0) * sqrt(bounce_stiffness) * 1.4
+	_springy = stomp_spring_time
 
 
 ## Call when the body slams into a surface (see [signal impacted]).
@@ -292,9 +315,9 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	if _flash > 0.0:
-		_flash = maxf(_flash - delta / maxf(flash_time, 0.001), 0.0)
+		_flash = maxf(_flash - delta / maxf(_flash_length, 0.001), 0.0)
 		# Holds near full for a moment, then fades.
-		_flash_material.set_shader_parameter(&"flash", smoothstep(0.0, 0.6, _flash) * flash_amount)
+		_flash_material.set_shader_parameter(&"flash", smoothstep(0.0, 0.6, _flash) * _flash_strength)
 	if _blood_amount > 0.0 or _blood_tint > 0.0:
 		# Its own fade (and its owner's), so the shader can tell the faint swing trail apart.
 		var fade: float = 1.0
@@ -307,10 +330,14 @@ func _process(delta: float) -> void:
 			_flash_material.set_shader_parameter(&"fade", fade)
 
 
-## Flashes the character white ([member flash_color]) for [member flash_time].
-func flash() -> void:
+## Flashes the character white ([member flash_color]) for [member flash_time] at
+## [member flash_amount], or for [param length] s at [param amount] when given (a
+## level-up's softer, longer flash).
+func flash(length: float = -1.0, amount: float = -1.0) -> void:
+	_flash_length = length if length > 0.0 else flash_time
+	_flash_strength = amount if amount >= 0.0 else flash_amount
 	_flash = 1.0
-	_flash_material.set_shader_parameter(&"flash", flash_amount)
+	_flash_material.set_shader_parameter(&"flash", _flash_strength)
 
 
 ## Where its head turns from (the Head bone, at the neck), world: the point another
@@ -530,7 +557,8 @@ func _update_facing() -> void:
 
 ## Damped spring: squash after a landing, overshoot into a slight stretch, settle.
 func _update_bounce(delta: float) -> void:
-	var damping: float = 2.0 * bounce_damping * sqrt(bounce_stiffness)
+	_springy = maxf(_springy - delta, 0.0)
+	var damping: float = 2.0 * (stomp_damping if _springy > 0.0 else bounce_damping) * sqrt(bounce_stiffness)
 	_squash_velocity += (-bounce_stiffness * _squash - damping * _squash_velocity) * delta
 	_squash += _squash_velocity * delta
 

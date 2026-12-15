@@ -1,11 +1,16 @@
 class_name PlayerCombat
 extends Node
 ## The quick belt (number keys), drawing items from the backpack and putting them back,
-## melee swings and blocking. Poses the arms through [method HumanoidRig.set_arm_override];
+## melee swings, guns and blocking. Poses the arms through [method HumanoidRig.set_arm_override];
 ## sits before the Rig node so its poses land on the same physics tick.
 ##
 ## Actions: quick_slot_1 … quick_slot_10 (keys 1–9, 0), attack (left mouse), block (right
 ## mouse). See [InputDefaults].
+##
+## The mouse buttons follow what's in the hands. Left (attack) always uses the main-hand
+## item: a swing (hold for heavy) or a shot. Right (block) uses the off-hand item if there
+## is one (a shield blocks); with the off hand empty it is the main item's secondary
+## action instead: a gun aims ([Gun]), a sword has none.
 ##
 ## AI characters use it too ([member use_input] off): their brain sets [member attack_held]
 ## and [member block_held], calls [method press_attack], [method draw] and [method stow].
@@ -26,6 +31,12 @@ signal item_stowed(item: HandItem)
 ## The moment the hand reaches the pack during a draw or stow (the item appears or
 ## vanishes); [param drawn] is true for a draw.
 signal item_swapped(item: HandItem, drawn: bool)
+## A gun fired from [param muzzle] (global) toward [param end]: where the shot stopped (on
+## [param struck], a body it hit, or terrain with [param normal]; normal zero and struck
+## null: it hit nothing). A body hit is also reported by hit_landed.
+signal shot_fired(gun: Gun, muzzle: Vector2, end: Vector2, normal: Vector2, struck: Node2D)
+## The gun in hand clicks at [param at] (global): it is raised to aim, or a reload starts.
+signal gun_clicked(at: Vector2)
 
 ## World tile size (px), for knockback given in tiles.
 const TILE_SIZE: float = 64.0
@@ -39,6 +50,19 @@ enum Attack { NONE, WINDUP, PREP, SWING, RECOVER }
 @export var use_input: bool = true
 ## Bodies in this group are never hit (an NPC's swings pass through other NPCs).
 @export var ignore_group: StringName = &""
+## Shots reach only this far (px) past the edge of the view: beyond it a bullet is gone
+## and hits nothing.
+@export var shot_view_margin: float = 150.0
+## A one-way top (mesa, crate) stops a shot coming down onto it only when the muzzle is
+## more than this (px) above it: from about its level, or a little above, the shot flies
+## through it. Standing on a top, the gun is well above this.
+@export var shot_top_clearance: float = SHOT_TOP_CLEARANCE
+
+const SHOT_TOP_CLEARANCE: float = 64.0
+
+## What supplies ammo (the player's inventory): an object with count_ammo(subtype) -> int
+## and use_ammo(subtype, count). Null: guns never run dry (NPCs).
+var ammo_provider: Object = null
 
 ## Without input: attack is held (hold longer than the weapon's hold_threshold for a heavy
 ## swing; release to swing), and block is held.
@@ -110,10 +134,9 @@ var _torso_from: float = 0.0
 var _block: float = 0.0
 var _guard_broken: float = 0.0
 var _attack_buffer: float = 0.0
-## This quick swing comes up from below (MeleeWeapon.underhand_chance), and whether the
-## last one did; when the last quick swing ended (ticks, ms).
+## This quick swing comes up from below (MeleeWeapon.underhand_chance); when the last
+## quick swing ended (ticks, ms).
 var _underhand: bool = false
-var _last_underhand: bool = false
 var _last_quick_end: int = -100000
 var _trail: SwingTrail
 var _rng := RandomNumberGenerator.new()
@@ -125,6 +148,26 @@ var _last_blade := PackedVector2Array()
 var _hit_targets: Array = []
 ## Arms this node has posed (so it clears only its own overrides, not a brain's fidgets).
 var _posed: Dictionary = {}
+## Guns: how far the arm is raised to the aim (0..1), how long it stays raised after a shot
+## (s), time until the next shot may fire (s), the recoil kick left (rad), and how far into
+## a steady aim (0..1, right button with the off hand empty).
+var _raise: float = 0.0
+var _gun_ready: float = 0.0
+var _fire_wait: float = 0.0
+var _kick: float = 0.0
+var _aim: float = 0.0
+## A shot to fire once the rig has posed this tick (so it leaves from where the muzzle is
+## drawn, not where last tick's bones left it).
+var _shot_pending: bool = false
+## Rounds loaded per gun (Gun -> int); reload progress (s, -1: not reloading); the spread
+## (degrees) and the shot bloom on top of it; whether the click that started firing is
+## still held (holding fires on).
+var _loaded: Dictionary = {}
+var _reload: float = -1.0
+var _wanted_aim: bool = false  # last frame's aim request: a new one clicks
+var _spread: float = 0.0
+var _bloom: float = 0.0
+var _trigger: bool = false
 
 @onready var _rig: HumanoidRig = get_node(^"../Rig")
 
@@ -151,10 +194,107 @@ func is_fighting(window: float = 0.6) -> bool:
 	return _attack != Attack.NONE or Time.get_ticks_msec() - _last_fight < int(window * 1000.0)
 
 
-## True while blocking or winding up a heavy swing: the owner shouldn't let the
-## character run.
+## True while blocking, aiming a gun or winding up a heavy swing: the owner shouldn't let
+## the character run.
 func is_slowing() -> bool:
-	return _block > 0.5 or (_attack == Attack.WINDUP and _weapon() != null and _hold_time > _weapon().hold_threshold)
+	return _block > 0.5 or _aim > 0.5 \
+		or (_attack == Attack.WINDUP and _weapon() != null and _hold_time > _weapon().hold_threshold)
+
+
+## The gun in hand's current spread (degrees either side of the aim): wider from the hip,
+## walking, running or in the air, and for a moment after each shot. 0 without a gun.
+func get_spread_degrees() -> float:
+	return _spread + _bloom if _gun() != null else 0.0
+
+
+## The gun in main hand (null if none).
+func get_gun() -> Gun:
+	return _gun()
+
+
+## Rounds loaded in the gun in hand (0 without one).
+func get_loaded() -> int:
+	var gun: Gun = _gun()
+	return _loaded_of(gun) if gun != null else 0
+
+
+## How far through a reload (0..1); -1 when not reloading.
+func get_reload_progress() -> float:
+	var gun: Gun = _gun()
+	if gun == null or _reload < 0.0:
+		return -1.0
+	return clampf(_reload / maxf(gun.reload_time, 0.001), 0.0, 1.0)
+
+
+## Rounds the gun in hand would hold once reloaded now (what the ammo allows).
+func get_reload_target() -> int:
+	var gun: Gun = _gun()
+	return mini(gun.capacity, _ammo_available(gun)) if gun != null else 0
+
+
+## How far the gun arm is raised (0..1).
+func get_raise() -> float:
+	return _raise if _gun() != null else 0.0
+
+
+## Starts reloading the gun in hand, if it isn't full and there is ammo for more. Returns
+## whether it started.
+func reload() -> bool:
+	var main: HandState = _hands[HandItem.Hand.MAIN]
+	var gun: Gun = _gun()
+	if gun == null or main.task != Task.NONE or _reload >= 0.0:
+		return false
+	var loaded: int = _loaded_of(gun)
+	if loaded >= gun.capacity or _ammo_available(gun) <= loaded:
+		return false
+	_reload = 0.0
+	_attack_buffer = 0.0
+	gun_clicked.emit(_click_point())
+	return true
+
+
+## Where the gun's click sounds: its muzzle, or the body without one.
+func _click_point() -> Vector2:
+	var at: Vector2 = get_muzzle()
+	if at == Vector2.INF:
+		var body: Node2D = owner as Node2D
+		at = body.global_position if body != null else Vector2.ZERO
+	return at
+
+
+## Share of the normal walking speed to move at: lower while aiming a gun.
+func get_move_scale() -> float:
+	var gun: Gun = _gun()
+	return lerpf(1.0, gun.aim_walk_scale, _aim) if gun != null else 1.0
+
+
+## How far into a steady aim with a gun (0..1): the camera looks further ahead with it.
+func get_aim_reach() -> float:
+	return _aim
+
+
+## True while aiming a gun (right button, off hand empty).
+func is_aiming() -> bool:
+	return _aim > 0.5
+
+
+## Where the muzzle of the gun in hand is now (global); Vector2.INF without one. The
+## muzzle flash follows it through the recoil.
+func get_muzzle() -> Vector2:
+	var gun: Gun = _gun()
+	var main: HandState = _hands[HandItem.Hand.MAIN]
+	if gun == null or main.sprite == null:
+		return Vector2.INF
+	return main.sprite.global_transform * gun.muzzle
+
+
+## Where the gun in hand ejects its cartridges (global); Vector2.INF without one.
+func get_eject_point() -> Vector2:
+	var gun: Gun = _gun()
+	var main: HandState = _hands[HandItem.Hand.MAIN]
+	if gun == null or main.sprite == null:
+		return Vector2.INF
+	return main.sprite.global_transform * gun.eject_point
 
 
 ## How far a swing is wound up: 0 when not winding up, rising to 1 at a full heavy
@@ -314,6 +454,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 	if event.is_action_pressed(&"attack"):
 		_attack_buffer = attack_buffer_time
+		_trigger = true  # a gun keeps firing while this click is held
+	elif event.is_action_pressed(&"reload"):
+		if reload():
+			get_viewport().set_input_as_handled()
 
 
 func _physics_process(delta: float) -> void:
@@ -321,9 +465,16 @@ func _physics_process(delta: float) -> void:
 	var main: HandState = _hands[HandItem.Hand.MAIN]
 	var off: HandState = _hands[HandItem.Hand.OFF]
 	_update_block(delta, main, off)
+	_update_gun(delta, main, off)
+	if main.item is Gun:
+		var held: bool = (Input.is_action_pressed(&"attack") and _trigger) if use_input else attack_held
+		if not held:
+			_trigger = false
+		elif _reload < 0.0:
+			_attack_buffer = maxf(_attack_buffer, 0.05)  # holding fires again when it can
 	if _attack_buffer > 0.0:
 		_attack_buffer -= delta
-		if _start_windup():
+		if (_try_fire() if main.item is Gun else _start_windup()):
 			_attack_buffer = 0.0
 	var torso: float = 0.0
 	for state: HandState in [main, off]:
@@ -339,11 +490,22 @@ func _physics_process(delta: float) -> void:
 				off.pose = off.pose.lerp(raised, e)
 				off.weight = lerpf(off.weight, 1.0, e)
 			_update_shield_sprite(off)
+		elif main.item is Gun and _reload >= 0.0 and main.task == Task.NONE:
+			# Reloading: the free hand comes to the gun and works the rounds in.
+			var gun: Gun = main.item
+			var t: float = _reload
+			var work: float = sin(t * 11.0 + 1.2) * 0.09 * smoothstep(0.25, 0.4, t) 				* (1.0 - smoothstep(gun.reload_time - 0.45, gun.reload_time - 0.25, t))
+			off.pose = gun.reload_off_pose + Vector3(work, -work, work * 1.5)
+			off.weight = _reload_weight(gun)
+		else:
+			off.weight = 0.0
 	# Main hand: carry or swings.
 	if not _pose_task(main):
 		if main.item != null:
 			_pose_carry(main, aim_center)
-			if _attack != Attack.NONE:
+			if main.item is Gun:
+				_pose_gun(main, aim_center)
+			elif _attack != Attack.NONE:
 				torso = _pose_attack(main, aim_center, delta)
 	for state: HandState in [main, off]:
 		if state.weight > 0.0:
@@ -419,7 +581,18 @@ func _update_task(state: HandState, delta: float) -> void:
 	var progress: float = state.task_time / draw_time
 	# The moment the hand is in the pack: the item appears or vanishes.
 	if before < reach_share and progress >= reach_share:
-		if state.task == Task.DRAW:
+		if state.task == Task.STOW and state.queued != null:
+			# Swapping: the old item goes in and the new one comes out in the same reach;
+			# the rest of the motion brings the new one out.
+			var old: HandItem = state.task_item
+			state.item = state.queued
+			state.queued = null
+			state.task = Task.DRAW
+			state.task_item = state.item
+			_show_sprite(state)
+			item_stowed.emit(old)
+			item_swapped.emit(state.item, true)
+		elif state.task == Task.DRAW:
 			state.item = state.task_item
 			_show_sprite(state)
 			item_swapped.emit(state.item, true)
@@ -485,6 +658,9 @@ func _show_sprite(state: HandState) -> void:
 	_hide_sprite(state)
 	var sprite := Sprite2D.new()
 	sprite.name = "Held_" + state.side
+	# Marked too, not only named: a name already taken (the last one still being freed)
+	# is changed when it is added, and copies of the body (ghosts, Nav) leave these out.
+	sprite.set_meta(&"held_item", true)
 	_rig.get_hand_bone(state.side).add_child(sprite)
 	state.sprite = sprite
 	_place_sprite(state, false)
@@ -529,6 +705,12 @@ func _update_shield_sprite(state: HandState) -> void:
 ## in rig space.
 func _on_rig_posed() -> void:
 	_sample_trail()
+	if _shot_pending:
+		_shot_pending = false
+		var main: HandState = _hands[HandItem.Hand.MAIN]
+		if main.item is Gun and main.sprite != null:
+			_fire(main.item, main)
+			_kick = (main.item as Gun).recoil
 	var off: HandState = _hands[HandItem.Hand.OFF]
 	if off.sprite == null or not (off.item is Shield) or _block <= 0.5:
 		return
@@ -552,6 +734,231 @@ func _update_block(delta: float, _main: HandState, off: HandState) -> void:
 		_guard_broken -= delta
 		wants = false
 	_block = move_toward(_block, 1.0 if wants else 0.0, delta / maxf(block_raise_time, 0.001))
+
+
+# --- Guns --------------------------------------------------------------------
+
+func _gun() -> Gun:
+	return (_hands[HandItem.Hand.MAIN] as HandState).item as Gun
+
+
+## Aiming (right button with the off hand empty), raising and lowering the gun arm, the
+## shot timer and the recoil.
+func _update_gun(delta: float, main: HandState, off: HandState) -> void:
+	var gun: Gun = main.item as Gun
+	if gun == null or main.task != Task.NONE:
+		_aim = 0.0
+		_raise = move_toward(_raise, 0.0, delta / 0.15)
+		_gun_ready = 0.0
+		_kick = 0.0
+		_reload = -1.0
+		_bloom = 0.0
+		_wanted_aim = false
+		return
+	# Reloading: by R, or by itself once empty (if there is ammo).
+	if _reload >= 0.0:
+		_reload += delta
+		if _reload >= gun.reload_time:
+			_reload = -1.0
+			_loaded[gun] = mini(gun.capacity, _ammo_available(gun))
+	elif _loaded_of(gun) == 0 and _fire_wait <= 0.0 and not _shot_pending:
+		reload()
+	var off_free: bool = off.item == null and off.task == Task.NONE
+	var wants_aim: bool = off_free and _reload < 0.0 and (Input.is_action_pressed(&"block") if use_input else block_held)
+	if wants_aim and not _wanted_aim:
+		gun_clicked.emit(_click_point())
+	_wanted_aim = wants_aim
+	_aim = move_toward(_aim, 1.0 if wants_aim else 0.0, delta / maxf(gun.steady_time if wants_aim else 0.1, 0.001))
+	_fire_wait = maxf(_fire_wait - delta, 0.0)
+	_gun_ready = maxf(_gun_ready - delta, 0.0)
+	var up: bool = _reload < 0.0 and (wants_aim or _gun_ready > 0.0 or _attack_buffer > 0.0)
+	_raise = move_toward(_raise, 1.0 if up else 0.0, delta / maxf(gun.raise_time if up else gun.lower_time, 0.001))
+	_kick = move_toward(_kick, 0.0, gun.recoil * delta / maxf(gun.recoil_time, 0.001))
+	# Spread: from the hip toward aimed, widened by walking, running and being airborne;
+	# the bloom from shots settles back.
+	var motion: Vector2 = _rig.get_motion()
+	var body: CharacterBody2D = get_parent() as CharacterBody2D
+	var airborne: bool = body != null and not body.is_on_floor()
+	var target: float = lerpf(gun.hip_spread_degrees, gun.aimed_spread_degrees, _aim) \
+		+ gun.move_spread_degrees * motion.x * (1.0 + motion.y) + (gun.air_spread_degrees if airborne else 0.0)
+	_spread = lerpf(_spread, target, 1.0 - exp(-gun.spread_ease * delta)) if _spread > 0.0 else target
+	_bloom *= exp(-gun.bloom_recovery * delta)
+
+
+## The gun arm: from the carry pose up to the aim (straight out toward the cursor), kicked
+## up by the recoil.
+func _pose_gun(main: HandState, aim_center: float) -> void:
+	var gun: Gun = main.item
+	var raised := Vector3(aim_center + gun.aim_pose.x + _kick, gun.aim_pose.y, gun.aim_pose.z - _kick * 0.5)
+	var k: float = smoothstep(0.0, 1.0, _raise)
+	main.pose = main.pose.lerp(raised, k)
+	main.weight = lerpf(main.weight, 1.0, k)
+	if _reload >= 0.0:
+		# The gun brought in front of the chest, jiggled as rounds go in; eased in and out.
+		var t: float = _reload
+		var r: float = _reload_weight(gun)
+		var jiggle: float = sin(t * 15.0) * 0.06 * smoothstep(0.2, 0.35, t) * (1.0 - smoothstep(gun.reload_time - 0.45, gun.reload_time - 0.25, t))
+		var pose := gun.reload_pose + Vector3(jiggle, 0.0, jiggle * 2.0)
+		main.pose = main.pose.lerp(pose, r)
+		main.weight = lerpf(main.weight, 1.0, r)
+
+
+## Fires the gun if it can now (raised, not too soon after the last shot): the shot leaves
+## once the rig has posed this tick (_on_rig_posed). Returns whether it fired; otherwise
+## the click stays buffered a moment (the arm comes up first).
+func _try_fire() -> bool:
+	var main: HandState = _hands[HandItem.Hand.MAIN]
+	var gun: Gun = main.item as Gun
+	if gun == null or main.task != Task.NONE or main.sprite == null:
+		return false
+	if _reload >= 0.0:
+		return false
+	if _loaded_of(gun) <= 0:
+		return not reload()  # empty: reloads (the click is used up if it can't)
+	if _fire_wait > 0.0 or _raise < 0.9:
+		return false
+	_loaded[gun] = _loaded_of(gun) - 1
+	if ammo_provider != null:
+		ammo_provider.call(&"use_ammo", gun.ammo_subtype, 1)
+	_fire_wait = gun.fire_interval
+	_gun_ready = gun.ready_time
+	_last_fight = Time.get_ticks_msec()
+	_shot_pending = true  # fired in _on_rig_posed; the kick starts after it
+	return true
+
+
+## How far into the reload pose the arms are (0..1): eased in over 0.18 s and out over the
+## last 0.2 s.
+func _reload_weight(gun: Gun) -> float:
+	return smoothstep(0.0, 0.18, _reload) * (1.0 - smoothstep(gun.reload_time - 0.2, gun.reload_time, _reload))
+
+
+## Rounds in [param gun] now: set to a full load (as the ammo allows) the first time, and
+## never more than the ammo left (rounds taken out of the backpack leave the gun too).
+func _loaded_of(gun: Gun) -> int:
+	var available: int = _ammo_available(gun)
+	if not _loaded.has(gun):
+		_loaded[gun] = mini(gun.capacity, available)
+	_loaded[gun] = mini(int(_loaded[gun]), available)
+	return _loaded[gun]
+
+
+## Rounds of [param gun]'s ammo the owner has (in the backpack, loaded ones included).
+func _ammo_available(gun: Gun) -> int:
+	if ammo_provider == null:
+		return 1 << 30
+	return int(ammo_provider.call(&"count_ammo", gun.ammo_subtype))
+
+
+## One shot: a ray from the muzzle toward the cursor, spread by how steady the aim is.
+## The first character it meets (not the owner, its own kind or the dead) is hit; terrain
+## stops it.
+func _fire(gun: Gun, main: HandState) -> void:
+	var owner_body: Node2D = get_parent() as Node2D
+	var muzzle: Vector2 = main.sprite.global_transform * gun.muzzle
+	var barrel: Vector2 = main.sprite.global_transform.basis_xform(Vector2.RIGHT).normalized()
+	var look: Vector2 = owner_body.call(&"get_look_point") if owner_body.has_method(&"get_look_point") else muzzle + barrel
+	var direction: Vector2 = (look - muzzle).normalized()
+	if look.distance_to(muzzle) < 40.0 or direction.dot(barrel) < 0.3:
+		direction = barrel  # cursor on or behind the gun: straight down the barrel
+	var spread: float = deg_to_rad(_spread + _bloom)
+	_bloom += gun.shot_bloom_degrees
+	direction = direction.rotated((_rng.randf_range(-spread, spread) + _rng.randf_range(-spread, spread)) * 0.5)
+	var space: PhysicsDirectSpaceState2D = owner_body.get_world_2d().direct_space_state
+	var exclude: Array[RID] = []
+	if owner_body is CollisionObject2D:
+		exclude.append((owner_body as CollisionObject2D).get_rid())
+	# A muzzle poking into a wall: the shot stops at the wall.
+	var shoulder: Vector2 = _rig.get_upper_arm_bone(main.side).global_position
+	var wall: Dictionary = _shot_ray(space, shoulder, muzzle, GroundProbe.GROUND_MASK, exclude)
+	if not wall.is_empty():
+		shot_fired.emit(gun, muzzle, wall.position, wall.normal, null)
+		return
+	var end: Vector2 = muzzle + direction * minf(gun.shot_range, _view_reach(muzzle, direction))
+	for i: int in 6:
+		var result: Dictionary = _shot_ray(space, muzzle, end, GroundProbe.GROUND_MASK | hit_mask, exclude,
+				shot_top_clearance)
+		if result.is_empty():
+			break
+		var target: Node2D = result.collider as Node2D
+		if target == null or not target.has_method(&"take_hit"):
+			shot_fired.emit(gun, muzzle, result.position, result.normal, null)  # terrain
+			return
+		if (ignore_group != &"" and target.is_in_group(ignore_group)) 				or (target.has_method(&"is_dead") and target.call(&"is_dead")):
+			exclude.append((target as CollisionObject2D).get_rid())
+			continue
+		var hit: MeleeHit = _make_shot_hit(gun, target, result.position, direction)
+		target.call(&"take_hit", hit)
+		hit_landed.emit(target, hit)
+		shot_fired.emit(gun, muzzle, result.position, result.normal, target)
+		return
+	shot_fired.emit(gun, muzzle, end, Vector2.ZERO, null)
+
+
+## How far (px) a ray from [param from] along [param direction] (unit) goes before it
+## leaves the view grown by shot_view_margin. INF if it starts outside it.
+func _view_reach(from: Vector2, direction: Vector2) -> float:
+	var view: Rect2 = get_viewport().get_canvas_transform().affine_inverse() * get_viewport().get_visible_rect()
+	view = view.grow(shot_view_margin)
+	if not view.has_point(from):
+		return INF
+	var reach: float = INF
+	if direction.x > 0.0001:
+		reach = minf(reach, (view.end.x - from.x) / direction.x)
+	elif direction.x < -0.0001:
+		reach = minf(reach, (view.position.x - from.x) / direction.x)
+	if direction.y > 0.0001:
+		reach = minf(reach, (view.end.y - from.y) / direction.y)
+	elif direction.y < -0.0001:
+		reach = minf(reach, (view.position.y - from.y) / direction.y)
+	return reach
+
+
+## A shot's ray from [param from] to [param to]: like the player's own collisions, one-way
+## surfaces (mesa tops, crates) stop it only when it comes down onto their top, and only
+## from clearly above it ([param from] more than [param top_clearance] px over the top);
+## from the side, from below or from about level it flies through them. Empty if it hits
+## nothing.
+static func _shot_ray(space: PhysicsDirectSpaceState2D, from: Vector2, to: Vector2, mask: int,
+		exclude: Array[RID], top_clearance: float = SHOT_TOP_CLEARANCE) -> Dictionary:
+	var direction: Vector2 = (to - from).normalized()
+	var start: Vector2 = from
+	for i: int in 12:
+		var result: Dictionary = space.intersect_ray(_ray(start, to, mask, exclude))
+		if result.is_empty():
+			return result
+		var other: CollisionObject2D = result.collider as CollisionObject2D
+		if other == null or not GroundProbe.is_one_way(other, int(result.shape)):
+			return result
+		if direction.y > 0.05 and (result.normal as Vector2).y < -0.5 \
+				and from.y < (result.position as Vector2).y - top_clearance:
+			return result  # down onto the top, from clearly above it
+		start = (result.position as Vector2) + direction * 2.0  # through it
+		if start.distance_squared_to(from) >= to.distance_squared_to(from):
+			return {}
+	return {}
+
+
+static func _ray(from: Vector2, to: Vector2, mask: int, exclude: Array[RID]) -> PhysicsRayQueryParameters2D:
+	var query := PhysicsRayQueryParameters2D.create(from, to, mask, exclude)
+	query.hit_from_inside = false
+	return query
+
+
+func _make_shot_hit(gun: Gun, target: Node2D, point: Vector2, direction: Vector2) -> MeleeHit:
+	var hit := MeleeHit.new()
+	hit.attacker = get_parent() as Node2D
+	hit.heavy = false
+	hit.shot = true
+	hit.point = point
+	hit.direction = direction
+	hit.strength = gun.hit_strength
+	var variance: float = _rng.randf_range(1.0 - gun.damage_variance, 1.0 + gun.damage_variance)
+	hit.damage = maxi(roundi(gun.base_damage * variance), 1)
+	var away: float = signf(direction.x) if direction.x != 0.0 else float(_rig.facing)
+	hit.knockback_distance = gun.knockback * TILE_SIZE * away
+	hit.knockback_lift = gun.knockback_lift
+	return hit
 
 
 # --- Swings ------------------------------------------------------------------
@@ -700,7 +1107,7 @@ func _pose_attack(main: HandState, aim_center: float, delta: float) -> float:
 				_charge = clampf(_hold_time / maxf(weapon.heavy_charge_time, 0.001), 0.0, 1.0)
 				# A quick swing chained onto the last one sometimes comes up from below.
 				var chained: bool = Time.get_ticks_msec() - _last_quick_end <= int(weapon.chain_window * 1000.0)
-				_underhand = not _heavy and chained and not _last_underhand and _rng.randf() < weapon.underhand_chance
+				_underhand = not _heavy and chained and _rng.randf() < weapon.underhand_chance
 				_attack = Attack.SWING if _heavy else Attack.PREP
 				_attack_time = 0.0
 				_swing_from = main.pose
@@ -733,7 +1140,6 @@ func _pose_attack(main: HandState, aim_center: float, delta: float) -> float:
 				_trail.end()
 				if not _heavy:
 					_last_quick_end = Time.get_ticks_msec()
-					_last_underhand = _underhand
 				_attack = Attack.RECOVER
 				_attack_time = 0.0
 				_swing_end = main.pose

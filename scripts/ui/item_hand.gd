@@ -29,6 +29,8 @@ signal holding_changed(holding: bool)
 ## An item was put somewhere other than where it came from (not put back): from a slot of
 ## kind [param from] into one of kind [param to] ([enum ItemSlot.Kind]).
 signal item_moved(from: int, to: int)
+## [param count] of [param item] went from the loot list into the player's slots.
+signal loot_taken(item: ItemDefinition, count: int)
 
 ## Mouse travel (screen px) that makes a press a drag.
 const DRAG_DISTANCE: float = 6.0
@@ -193,6 +195,9 @@ func _drop_or_cancel(ref: Dictionary) -> void:
 	_set_held(_put(ref, held))
 	var placed: bool = held == null or held.item != before.item or held.count < before.count
 	if placed and not _same(ref, _origin):
+		if _origin.kind == ItemSlot.Kind.LOOT:
+			var kept: int = held.count if held != null and held.item == before.item else 0
+			loot_taken.emit(before.item, before.count - kept)
 		item_moved.emit(_origin.kind, ref.kind)
 		if ref.kind == ItemSlot.Kind.QUICK and _origin.kind != ItemSlot.Kind.QUICK:
 			inventory.draw_quick(ref.index)
@@ -201,8 +206,11 @@ func _drop_or_cancel(ref: Dictionary) -> void:
 ## Moves the held stack into the backpack; what doesn't fit goes back to the loot.
 func _store_held() -> void:
 	var count: int = held.count
+	var item: ItemDefinition = held.item
 	var stack: ItemStack = _left(held, inventory.backpack.add(held.item, held.count))
 	if stack == null or stack.count < count:
+		if _origin.kind == ItemSlot.Kind.LOOT:
+			loot_taken.emit(item, count - (stack.count if stack != null else 0))
 		item_moved.emit(_origin.kind, ItemSlot.Kind.BACKPACK)
 	if stack != null and _loot() != null:
 		stack = _left(stack, _loot().add(stack.item, stack.count))

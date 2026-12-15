@@ -15,7 +15,7 @@ signal quick_belt_changed
 @export var starting_backpack: Array[ItemAmount] = []
 ## The quick belt: items with a hand item (weapons, shields) on the number keys, slot 1
 ## first. Pushed to [member combat]'s quick_belt.
-@export var quick_belt_size: int = 4
+@export var quick_belt_size: int = 10
 @export var starting_quick_belt: Array[ItemDefinition] = []
 ## Who draws the quick belt's items.
 @export var combat: PlayerCombat
@@ -37,6 +37,65 @@ func _ready() -> void:
 	for i: int in mini(starting_quick_belt.size(), quick_belt_size):
 		_quick[i] = starting_quick_belt[i]
 	_push_quick_belt()
+	if combat != null:
+		combat.ammo_provider = self
+
+
+## Back to what he starts with (a new run): everything worn, carried and on the quick
+## belt is gone, and the starting equipment, backpack and belt are given again.
+func reset_to_start() -> void:
+	for i: int in _quick.size():
+		set_quick(i, null)
+	for i: int in backpack.capacity():
+		backpack.set_stack(i, null)
+	for slot: StringName in _worn.keys():
+		var old: ItemDefinition = _worn[slot]
+		if old != null and old.gear != null and equipment != null:
+			equipment.unequip(old.gear.slot)
+	_worn.clear()
+	backpack.resize(0)
+	for item: ItemDefinition in starting_equipment:
+		if item != null:
+			wear(item)
+	for amount: ItemAmount in starting_backpack:
+		if amount != null and amount.item != null:
+			backpack.add(amount.item, amount.count)
+	for i: int in mini(starting_quick_belt.size(), quick_belt_size):
+		_quick[i] = starting_quick_belt[i]
+	_push_quick_belt()
+	equipment_changed.emit()
+
+
+## How many rounds of ammo with [param subtype] (e.g. "9mm") are in the backpack: guns
+## fire these (PlayerCombat.ammo_provider).
+func count_ammo(subtype: String) -> int:
+	var total: int = 0
+	for i: int in backpack.capacity():
+		var stack: ItemStack = backpack.get_stack(i)
+		if _is_ammo(stack, subtype):
+			total += stack.count
+	return total
+
+
+## Uses up [param count] rounds of ammo with [param subtype], from the last stacks first.
+func use_ammo(subtype: String, count: int) -> void:
+	var left: int = count
+	for i: int in range(backpack.capacity() - 1, -1, -1):
+		if left <= 0:
+			break
+		var stack: ItemStack = backpack.get_stack(i)
+		if not _is_ammo(stack, subtype):
+			continue
+		var used: int = mini(left, stack.count)
+		left -= used
+		if used >= stack.count:
+			backpack.set_stack(i, null)
+		else:
+			backpack.set_stack(i, ItemStack.new(stack.item, stack.count - used))
+
+
+static func _is_ammo(stack: ItemStack, subtype: String) -> bool:
+	return stack != null and stack.item != null and stack.item.type == ItemDefinition.Type.AMMO 		and stack.item.subtype == subtype
 
 
 ## Whether [param item] can go on the quick belt (it has a hand item).

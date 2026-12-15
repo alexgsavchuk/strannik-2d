@@ -50,6 +50,18 @@ enum Kind { GLOW, FLASH, STREAK, DOT }
 ## How fast they slow down (1/s).
 @export var streak_drag: float = 9.0
 
+@export_group("Muzzle sparks")
+## Sparks a shot throws out of the muzzle ([method sparks]): small streaks and dots within
+## ±cone (rad) of the shot.
+@export var muzzle_spark_color: Color = Color.WHITE
+@export var muzzle_cone: float = 0.45
+@export var muzzle_streaks: Vector2i = Vector2i(4, 7)
+@export var muzzle_streak_speed: Vector2 = Vector2(600.0, 1300.0)
+@export var muzzle_streak_size: Vector2 = Vector2(0.35, 0.6)
+@export var muzzle_dots: Vector2i = Vector2i(2, 5)
+@export var muzzle_dot_speed: Vector2 = Vector2(150.0, 480.0)
+@export var muzzle_dot_size: Vector2 = Vector2(0.35, 0.6)
+
 @export_group("Dots")
 @export var dot_color: Color = Color.WHITE
 @export var dot_count: Vector2i = Vector2i(1, 4)
@@ -58,6 +70,8 @@ enum Kind { GLOW, FLASH, STREAK, DOT }
 @export var dot_scale: Vector2 = Vector2(0.5, 0.85)
 @export var dot_gravity: float = 1500.0
 
+var _back_share: float = -1.0
+var _surface: Vector2 = Vector2.ZERO
 var _sprites: Array[Dictionary] = []  # {sprite, kind, velocity, age, life, size, spin, alpha}
 var _next_sprite: int = 0
 var _lights: Array[Dictionary] = []  # {light, age, life, energy}
@@ -82,8 +96,14 @@ func _ready() -> void:
 
 
 ## A hit landed at [param at] (world), driving along [param direction] (unit), with
-## [param strength] 0..1, on something drawn at [param draw_z].
-func spawn(at: Vector2, direction: Vector2, strength: float, draw_z: int) -> void:
+## [param strength] 0..1, on something drawn at [param draw_z]. [param back_share] (if
+## 0..1) replaces [member along_hit_share]'s complement: the share of particles thrown back
+## toward the attacker. With a [param surface] normal (a shot into terrain), the rest
+## glance off the surface instead of going on into it.
+func spawn(at: Vector2, direction: Vector2, strength: float, draw_z: int,
+		back_share: float = -1.0, surface: Vector2 = Vector2.ZERO) -> void:
+	_back_share = back_share
+	_surface = surface.normalized()
 	var s: float = clampf(strength, 0.0, 1.0)
 	var z: int = draw_z + z_above
 	var dir: Vector2 = direction.normalized() if direction.length() > 0.01 else Vector2.RIGHT
@@ -119,10 +139,34 @@ func spawn(at: Vector2, direction: Vector2, strength: float, draw_z: int) -> voi
 			(dot.sprite as Sprite2D).self_modulate = dot_color
 
 
+## Sparks only (no glow, flash or light), thrown out along [param direction] from
+## [param at]: a gun's muzzle. Drawn in front of [param draw_z].
+func sparks(at: Vector2, direction: Vector2, draw_z: int) -> void:
+	var z: int = draw_z + z_above
+	var angle: float = direction.angle()
+	if streak_texture != null:
+		for i: int in _rng.randi_range(muzzle_streaks.x, muzzle_streaks.y):
+			var heading: float = angle + _rng.randf_range(-muzzle_cone, muzzle_cone)
+			var streak: Dictionary = _spawn(streak_texture, at,
+				Vector2.from_angle(heading) * _rng.randf_range(muzzle_streak_speed.x, muzzle_streak_speed.y),
+				_rng.randf_range(streak_time.x, streak_time.y), _rng.randf_range(muzzle_streak_size.x, muzzle_streak_size.y), z, Kind.STREAK)
+			(streak.sprite as Sprite2D).self_modulate = muzzle_spark_color
+	if dot_texture != null:
+		for i: int in _rng.randi_range(muzzle_dots.x, muzzle_dots.y):
+			var heading: float = angle + _rng.randf_range(-muzzle_cone, muzzle_cone) * 1.3
+			var dot: Dictionary = _spawn(dot_texture, at,
+				Vector2.from_angle(heading) * _rng.randf_range(muzzle_dot_speed.x, muzzle_dot_speed.y) + Vector2(0.0, -120.0),
+				_rng.randf_range(dot_time.x, dot_time.y), _rng.randf_range(muzzle_dot_size.x, muzzle_dot_size.y), z, Kind.DOT)
+			(dot.sprite as Sprite2D).self_modulate = muzzle_spark_color
+
+
 ## A particle's base direction: mostly back against [param dir] (toward the attacker),
 ## sometimes along it.
 func _side(dir: Vector2) -> Vector2:
-	return dir if _rng.randf() < along_hit_share else -dir
+	var along: float = along_hit_share if _back_share < 0.0 else 1.0 - _back_share
+	if _rng.randf() >= along:
+		return -dir
+	return dir.bounce(_surface) if _surface != Vector2.ZERO else dir
 
 
 func _spawn(texture: Texture2D, at: Vector2, velocity: Vector2, life: float, size: float,

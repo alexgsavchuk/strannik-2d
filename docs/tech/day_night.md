@@ -6,7 +6,7 @@ _Implementation notes. Agents keep this in sync with the code and may edit it fr
 
 | File | Role |
 |---|---|
-| `scripts/world/day_night.gd` | `DayNight`: the clock. `phase_changed(phase)`, `get_phase()`, `get_hour()`, `set_hour()`, `get_progress()`, `time_scale` |
+| `scripts/world/day_night.gd` | `DayNight`: the clock. `phase_changed(phase)`, `get_phase()`, `get_hour()`, `set_hour()`, `get_progress()`, `time_scale` (the test level's `DayNight` node sets it to 10 for testing since 2026-12-10; the time panel's speed buttons change it in play) |
 | `scripts/world/day_night_settings.gd`, `resources/world/day_night_settings.tres` | Lengths: day 600 s, night 360 s, dawn and dusk 90 s each (placeholder), sunrise 05:00 |
 | `scripts/world/atmosphere.gd` | `Atmosphere`: reads the clock, drives sky shader, `CanvasModulate` and sun light |
 | `scripts/world/sky_cycle.gd`, `sky_keyframe.gd`, `resources/world/sky_cycle.tres` | Keyframes: background, world tint, sun color and energy, stars; plus the sun's path |
@@ -37,7 +37,7 @@ _Implementation notes. Agents keep this in sync with the code and may edit it fr
 
 ## Clouds
 
-How many there are, how much they show and how grey they are depends on the weather (`weather.md`); the numbers below are for no `Weather`, or before cover is applied. The faint foreground clouds are a second `SkyClouds` (see `weather.md`).
+How many there are, how much they show and how grey they are depends on the weather (`weather.md`); the numbers below are for no `Weather`, or before cover is applied. The faint foreground clouds are a second `SkyClouds` (see `weather.md`). Nav (always day: the test level stops the clock at 12:00 while in Nav and puts back the time he died at on the way out; see `nav.md`) makes two more (thick, quick, steered by `calm_direction` / `calm_force`; see `nav.md`), `fill()` (since 2026-12-14) clears a `SkyClouds` and lays its `start_clouds` across the screen at once, and `follow_flow` (off by default) brings new clouds in from the side they are flowing in from on screen, counting the camera's movement, not just upwind.
 
 Node `Background/Clouds` (`SkyClouds`), after `Sky` on the sky's `CanvasLayer` -10: in screen space, over the sky (sun and stars included) and behind the world. Each cloud gets a `nearness` 0..1 at random that sets its size, opacity, speed and parallax together, so bigger clouds read as nearer.
 - **Coming and going:** a pool of `max_clouds` 9. `start_clouds` 3–5 are already on screen (part faded in) when the level starts; then a new one every `interval` 4–11 s (skipped while all 9 are out) comes in from the upwind edge, fades in over `fade_time` 5 s, crosses and fades out as its centre passes the far edge. One off either edge is reused. Never the same painting twice in a row; flipped at random. (Until 2026-12-06: 4 at most, every 10–32 s.)
@@ -75,3 +75,8 @@ To bring them back: add a `Node2D` with `fireflies.gd` to the level after `Gener
 
 - 16 pooled fireflies spread over a strip around the camera (at least 2600 px wide) and recycled out of view. They stay 24–300 px above the ground, are pushed a little by the wind, and each comes out and leaves at its own moment of the night, based on the clock (so fast-forward works). They blink: fully lit (0.7–2.2 s) or fully dark (0.8–3 s), never partly transparent. Their light switches with them. They look 128 px ahead to rise over cliffs.
 - Godot lights each canvas item with at most 16 lights. World tile layers use `rendering_quadrant_size = 4` so a tile block rarely exceeds that; keep this in mind before adding many more lights.
+
+## For the HUD (2026-12-08)
+
+- `DayNight.get_period_name()`: Dawn, Dusk and Night are the phases; the day between is Morning (before 11:00), High Noon (to 13:00), Afternoon (to 15:00), Late Afternoon (to 16:30), Evening. `get_time_text()`: the clock as "2:05 PM" (12-hour; midnight 12:00 AM, noon 12:00 PM).
+- `Atmosphere.get_sky_color()`: the sky's overall color now: the current two backgrounds' average colors (each worked out once from a 16 × 16 copy), blended by the keyframe weight, greyed by overcast × `overcast_grey` × 2 and darkened like the world under clouds and rain. `get_world_tint()`: the world tint's color. The minimap uses both (`hud.md`).

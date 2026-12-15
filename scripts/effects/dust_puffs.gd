@@ -53,7 +53,7 @@ extends Node2D
 @export var stomp_width: float = 70.0
 ## The cloud's size follows the drop: x1 at stomp_size_drop px, within stomp_size_range.
 @export var stomp_size_drop: float = 260.0
-@export var stomp_size_range: Vector2 = Vector2(0.35, 2.2)
+@export var stomp_size_range: Vector2 = Vector2(0.35, 1.3)
 @export_group("Steam")
 ## Steam puffs: a paler, cooler tint, faint, small and narrow (taller than wide), rising
 ## slowly with a sway and growing as they thin out.
@@ -133,14 +133,18 @@ func puff_hit(at: Vector2, direction: Vector2, strength: float, draw_z: int) -> 
 
 ## Dust where a body slams into a surface at [param at] (world) whose normal is
 ## [param normal] (up for the ground), with [param strength] 0..1, drawn at [param draw_z].
-func puff_impact(at: Vector2, normal: Vector2, strength: float, draw_z: int) -> void:
+## A [param spray] direction (unit) throws the dust and dirt that way instead of straight
+## out along the normal (a shot: back toward the shooter).
+func puff_impact(at: Vector2, normal: Vector2, strength: float, draw_z: int,
+		spray: Vector2 = Vector2.ZERO) -> void:
 	var s: float = clampf(strength, 0.0, 1.0)
-	var n: Vector2 = normal.normalized() if normal.length() > 0.01 else Vector2.UP
+	var surface_n: Vector2 = normal.normalized() if normal.length() > 0.01 else Vector2.UP
+	var n: Vector2 = spray.normalized() if spray != Vector2.ZERO else surface_n
 	var along := Vector2(-n.y, n.x)
 	var count: int = _rng.randi_range(impact_puffs.x, maxi(impact_puffs.x, roundi(lerpf(impact_puffs.x, impact_puffs.y, s))))
-	var floor_like: bool = n.y < -0.6
+	var floor_like: bool = surface_n.y < -0.6
 	if debris != null and floor_like:
-		debris.throw(at, n, s, draw_z)
+		debris.throw(at, surface_n, s, draw_z, 1.0, 1.0, spray)
 	for i: int in count:
 		var side: float = -1.0 if i % 2 == 0 else 1.0
 		var velocity: Vector2 = along * side * impact_spread_speed * lerpf(0.4, 1.0, s) * _rng.randf_range(0.3, 1.0) \
@@ -152,7 +156,7 @@ func puff_impact(at: Vector2, normal: Vector2, strength: float, draw_z: int) -> 
 			puff.color = impact_tint
 		if not floor_like:
 			# Against a wall: centered on the contact, not sunk into a ground line.
-			_place_free(puff, spot + n * 6.0, draw_z + (z_front if _rng.randf() < front_share else z_behind), 1.0)
+			_place_free(puff, spot + surface_n * 6.0, draw_z + (z_front if _rng.randf() < front_share else z_behind), 1.0)
 
 
 ## A stomp landing at [param at] (on the ground) with [param strength] 0..1, after a drop

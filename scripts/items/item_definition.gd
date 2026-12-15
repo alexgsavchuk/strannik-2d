@@ -3,8 +3,9 @@ extends Resource
 ## One kind of item (a red gem, a green sash, iron 9mm rounds). Stacks and inventories
 ## hold these with a count; the definition itself never changes in play.
 
-## WEAPON and SHIELD (since 2026-12-07) are last, so saved items keep their values.
-enum Type { TREASURE, AMMO, BACKPACK, BELT, HEAD, FACE, NECK, SHOULDERS, CHEST, HANDS, LEGS, FEET, RING, TRINKET, WEAPON, SHIELD }
+## WEAPON and SHIELD (since 2026-12-07) and FIREARM (2026-12-09) are last, so saved items
+## keep their values. WEAPON is a melee weapon.
+enum Type { TREASURE, AMMO, BACKPACK, BELT, HEAD, FACE, NECK, SHOULDERS, CHEST, HANDS, LEGS, FEET, RING, TRINKET, WEAPON, SHIELD, FIREARM }
 ## JUNK: next to worthless (droppings and the like). Last, so saved items keep their values.
 enum Rarity { COMMON, UNCOMMON, RARE, JUNK }
 ## What a crafted item is made of: one material each (NONE: not applicable, e.g. gems).
@@ -12,7 +13,7 @@ enum ItemMaterial { NONE, CLOTH, LEATHER, IRON, WOOD }
 
 ## Shown names, matching [enum Type] and [enum Rarity].
 const TYPE_NAMES: PackedStringArray = ["Treasure", "Ammo", "Backpack", "Belt", "Head", "Face",
-	"Neck", "Shoulders", "Chest", "Hands", "Legs", "Feet", "Ring", "Trinket", "Melee", "Shield"]
+	"Neck", "Shoulders", "Chest", "Hands", "Legs", "Feet", "Ring", "Trinket", "Melee", "Shield", "Firearm"]
 const RARITY_NAMES: PackedStringArray = ["Common Item", "Uncommon Item", "Rare Item", "Junk"]
 const MATERIAL_NAMES: PackedStringArray = ["", "Cloth", "Leather", "Iron", "Wood"]
 ## Equipment slots each type can be worn in (none: it can't be worn).
@@ -25,6 +26,8 @@ const TYPE_SLOTS: Dictionary = {
 
 @export var display_name: String = ""
 @export var type: Type = Type.TREASURE
+## Taking it from loot shows "+1 <name>" rising over where it was (off for gems).
+@export var show_collected_text: bool = true
 @export var rarity: Rarity = Rarity.COMMON
 ## What a crafted item is made of (NONE: not applicable).
 @export var material: ItemMaterial = ItemMaterial.NONE

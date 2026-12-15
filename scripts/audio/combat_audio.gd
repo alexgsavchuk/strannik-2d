@@ -29,6 +29,34 @@ extends SoundPool
 @export var block_volume_db: Vector2 = Vector2(-6.0, 0.0)
 @export var block_pitch: Vector2 = Vector2(0.92, 1.08)
 
+@export_group("Shot")
+## A gunshot (placeholder, synthesized), its volume and pitch range.
+@export var shot_sound: AudioStream = preload("res://assets/audio/combat/gunshot.wav")
+@export var shot_volume_db: float = -2.0
+@export var shot_pitch: Vector2 = Vector2(0.94, 1.06)
+
+@export_group("Bullet")
+## Every shot's bullet whoosh (one at random, never the same twice running).
+@export var fly_sounds: Array[AudioStream] = [
+	preload("res://assets/audio/combat/bullet_fly_1.wav"),
+	preload("res://assets/audio/combat/bullet_fly_2.wav"),
+	preload("res://assets/audio/combat/bullet_fly_3.wav"),
+]
+@export var fly_volume_db: float = -6.0
+@export var fly_pitch: Vector2 = Vector2(0.92, 1.08)
+## How far along the shot (px from the muzzle) the fly sound plays: off to that side.
+@export var fly_distance: float = 500.0
+## A bullet striking terrain.
+@export var ground_hit_sound: AudioStream = preload("res://assets/audio/footsteps/ground_impact.wav")
+@export var ground_hit_volume_db: float = -6.0
+@export var ground_hit_pitch: Vector2 = Vector2(1.0, 1.2)
+
+@export_group("Click")
+## The gun raised to aim, or a reload starting.
+@export var click_sound: AudioStream = preload("res://assets/audio/combat/gun_click.wav")
+@export var click_volume_db: float = -6.0
+@export var click_pitch: Vector2 = Vector2(0.96, 1.04)
+
 @export_group("Grunt")
 ## One grunt per hit at most, picked at random (never the same twice in a row), with
 ## grunt_chance; none within grunt_gap (s) of the last.
@@ -41,10 +69,12 @@ extends SoundPool
 var _rng := RandomNumberGenerator.new()
 var _last_hit: int = -1
 var _last_grunt: int = -1
+var _last_fly: int = -1
 var _grunt_time: float = -INF
 
 
 func _ready() -> void:
+	voices = maxi(voices, 10)  # shots, flies, hits and clicks overlap with the melee sounds
 	super._ready()
 	_rng.randomize()
 
@@ -68,6 +98,43 @@ func play_hit(at: Vector2, strength: float) -> void:
 	var volume: float = lerpf(hit_volume_db.x, hit_volume_db.y, clampf(strength, 0.0, 1.0)) \
 		+ _rng.randf_range(-volume_jitter_db, volume_jitter_db)
 	play(hit_sounds[index], at, volume, _rng.randf_range(hit_pitch.x, hit_pitch.y))
+
+
+## A gunshot at [param at] (world).
+func play_shot(at: Vector2) -> void:
+	if shot_sound == null:
+		return
+	play(shot_sound, at, shot_volume_db + _rng.randf_range(-volume_jitter_db, volume_jitter_db),
+		_rng.randf_range(shot_pitch.x, shot_pitch.y))
+
+
+## A bullet's whoosh: fired from [param muzzle], stopping at [param end] (played along the
+## shot, at most [member fly_distance] out).
+func play_fly(muzzle: Vector2, end: Vector2) -> void:
+	if fly_sounds.is_empty():
+		return
+	var index: int = _rng.randi_range(0, fly_sounds.size() - 1)
+	if fly_sounds.size() > 1 and index == _last_fly:
+		index = (index + 1) % fly_sounds.size()
+	_last_fly = index
+	var at: Vector2 = muzzle + (end - muzzle).limit_length(fly_distance)
+	play(fly_sounds[index], at, fly_volume_db + _rng.randf_range(-volume_jitter_db, volume_jitter_db),
+		_rng.randf_range(fly_pitch.x, fly_pitch.y))
+
+
+## A bullet striking terrain at [param at] (world).
+func play_ground_hit(at: Vector2) -> void:
+	if ground_hit_sound == null:
+		return
+	play(ground_hit_sound, at, ground_hit_volume_db + _rng.randf_range(-volume_jitter_db, volume_jitter_db),
+		_rng.randf_range(ground_hit_pitch.x, ground_hit_pitch.y))
+
+
+## The gun clicking at [param at] (world): raised to aim, or a reload starting.
+func play_click(at: Vector2) -> void:
+	if click_sound == null:
+		return
+	play(click_sound, at, click_volume_db, _rng.randf_range(click_pitch.x, click_pitch.y))
 
 
 ## A blow stopped by a shield at [param at] (world), [param strength] 0..1.
