@@ -35,8 +35,9 @@ extends Node2D
 @export var coin_wall_reach: float = 240.0
 @export var coin_room: float = 16.0
 @export var coin_wall_clear: float = 150.0
-## What lootable things hold (rolled once per thing, the first time it's looted): their
-## "loot_table" metadata (crates), else this (bushes).
+## What lootable things hold (rolled once per thing, the first time it's looted): bushes
+## their forage (GeneratedWorld: "forage_item" and "forage_count" metadata), crates their
+## "loot_table" metadata, anything else this.
 @export var bush_loot: LootTable
 ## A cut-off head's neck spurts blood this many times, this far apart (s).
 @export var decapitation_spurts: int = 6
@@ -74,6 +75,22 @@ extends Node2D
 ## The player only gets spattered by a blow on an enemy this near (px from his chest): a
 ## sword's reach, not a shot from across the screen. His own wounds always bloody him.
 @export var spatter_reach: float = 260.0
+## The camera's zoom pop on a heavy (charged) sword blow that lands, × its strength.
+@export var heavy_hit_pop: float = 1.8
+## Chance a swing of the player's makes the blade flash white for a moment.
+@export_range(0.0, 1.0) var blade_flash_chance: float = 0.5
+## Coins picked up back to back (each within coin_chain_gap s of the last): from the
+## coin_flare_from-th on, each has coin_flare_chance of a small white lens flare.
+@export var coin_chain_gap: float = 0.7
+@export var coin_flare_from: int = 2
+@export_range(0.0, 1.0) var coin_flare_chance: float = 0.4
+@export_range(0.0, 1.0) var coin_flare_intensity: float = 1.0
+@export var coin_flare_size: float = 0.3
+## ...turned any way (not near level like the hits'), and up to this far (px) off the coin.
+@export var coin_flare_scatter: float = 26.0
+## Levelling up: a gold lens flare on his chest this strong and big.
+@export_range(0.0, 1.0) var level_up_flare_intensity: float = 0.9
+@export var level_up_flare_color: Color = Color(1.0, 0.85, 0.5)
 ## Out of combat the player heals regen_per_second HP a second (a whole HP at a time):
 ## once no enemy has been after him, and he hasn't been hit or fought, for regen_delay s.
 @export var regen_per_second: float = 1.0
@@ -104,13 +121,23 @@ extends Node2D
 ]
 @export var region_length: float = 150.0
 @export var region_jitter: float = 25.0
+## A region with its own trees (WorldRegion.tree_textures, e.g. Birch Hollow's birches)
+## blends with its neighbour's over this many m either side of their border: half and
+## half at the border, all its own (tree_share) this far in; a few strays either way.
+@export var region_tree_blend: float = 20.0
 ## World px per meter (2026-12-08): the player is 1.73 m tall, a tile 0.64 m.
 @export var pixels_per_meter: float = 100.0
 ## Dead: how long (s) the body lies before the screen fades out, the fade, and the fade
 ## back in once he is up again at the spawn point.
 @export var death_wait: float = 2.2
 @export var death_fade_out: float = 0.7
-@export var death_fade_in: float = 0.9
+@export var death_fade_in: float = 1.15
+## Lost in Nav, the screen stays black this long (s) before the new run fades in.
+@export var nav_lost_black_time: float = 0.8
+## The lost screen's words (font sizes): its title, its line, and the prompt under them.
+@export var nav_lost_title_size: int = 72
+@export var nav_lost_line_size: int = 30
+@export var nav_lost_prompt_size: int = 22
 ## XP a level takes (kills' XP fills the HUD's XP bar).
 @export var level_curve: LevelCurve = LevelCurve.new()
 ## Skill points each level grants (placeholder: nothing spends them yet).
@@ -118,9 +145,14 @@ extends Node2D
 ## Max health each level adds, for good.
 @export var health_per_level: float = 20.0
 
-## Nav's subtitles ("Realm of wandering souls", "The dead dragged your soul..."): a
+## Nav's subtitles ("Realm of the wandering dead", "The dead dragged your soul..."): a
 ## neutral light blue, Nav's own, instead of the usual gold.
 @export var nav_text_color: Color = Color(0.74, 0.83, 0.92)
+## "The dead dragged your soul into the dark.": a light grey.
+@export var nav_lost_text_color: Color = Color(0.8, 0.8, 0.8)
+## Dragged toward being lost in Nav, the music slows and deepens: its pitch_scale at the
+## brink (1 free); back in the world it is as recorded.
+@export var nav_doom_pitch: float = 0.72
 ## Nav is always day: the clock shows nav_hour (and stops) while in it, and goes back to
 ## the time he died at on the way out.
 @export var nav_hour: float = 12.0
@@ -149,6 +181,9 @@ extends Node2D
 @export var debug_start_in_nav: bool = false
 @export var debug_nav_body_meters: float = 40.0
 @export var debug_nav_souls: int = 10
+## Testing: the soul wakes in Nav at the original spawn point, wherever he died, instead
+## of at the start of the region he died in. Turn off for normal play.
+@export var debug_nav_from_spawn: bool = true
 @export_group("")
 
 @onready var _world: GeneratedWorld = $GeneratedWorld
@@ -175,9 +210,14 @@ extends Node2D
 @onready var _kill_cam: KillCam = $KillCam
 var _falling_gear: FallingGear
 var _screen_blood: ScreenBlood
+var _hurt_blur: HurtBlur
 var _low_health: LowHealthPulse
+var _lost_screen: CanvasLayer  # lost in Nav: the words on the black (made on first use)
+var _awaiting_restart: bool = false
 var _bloodlust: Bloodlust
 var _debris: GroundDebris
+var _coin_chain: int = 0  # coins picked up back to back
+var _coin_chain_at: float = -INF  # real time (s) of the last
 var _gun_fx: GunEffects
 var _smoke_haze: BattleHaze
 var _ghosts: DeathGhosts
@@ -209,6 +249,7 @@ var _hour_before_nav: float = -1.0
 var _lunge_hits: Array[Node] = []  # NPCs the current lunge has shoved
 
 var _seed: int = 0
+var _spawn_known: bool = false  # _spawn_point (and so the regions) is set for this world
 ## Loaded segments by index (0 = the first, negative to the left): index -> GeneratedWorld.
 var _segments: Dictionary = {}
 ## Every segment's layout made so far, loaded or not: index -> WorldLayout.
@@ -230,6 +271,9 @@ var _level: int = 1
 var _loot_rng := RandomNumberGenerator.new()
 var _loot: Dictionary = {}  # loot key (see _loot_key) -> Inventory
 var _loot_nodes: Dictionary = {}  # loot key -> the bush or crate showing it now
+var _loot_full: Dictionary = {}  # loot key -> it still had something in it (for the check)
+var _loot_check: LootCheck
+var _falling_leaves: FallingLeaves
 
 
 func _ready() -> void:
@@ -248,6 +292,9 @@ func _ready() -> void:
 	_screen_blood = ScreenBlood.new()
 	_screen_blood.name = "ScreenBlood"
 	add_child(_screen_blood)
+	_hurt_blur = HurtBlur.new()
+	_hurt_blur.name = "HurtBlur"
+	add_child(_hurt_blur)
 	_low_health = LowHealthPulse.new()
 	_low_health.name = "LowHealthPulse"
 	add_child(_low_health)
@@ -276,10 +323,12 @@ func _ready() -> void:
 	_nav.merging.connect(func(time: float) -> void: _music.set_silent(true, time))  # Nav's music fades with the white
 	_nav.returned.connect(_on_nav_returned)
 	_nav.lost.connect(_on_nav_lost)
+	# Grabbed: the struggle ring's words take over; Nav's title goes at once if still up.
+	_nav.gripped.connect(_game_hud.region_title.clear_banner)
 	_base_max_health = _player.max_health
 	_nav_region = WorldRegion.new()
 	_nav_region.name = "Nav"
-	_nav_region.area = "Realm of wandering souls"
+	_nav_region.area = "Realm of the wandering dead"
 	_gun_fx = GunEffects.new()
 	_gun_fx.name = "GunEffects"
 	add_child(_gun_fx)
@@ -292,6 +341,7 @@ func _ready() -> void:
 	_smoke_haze.heat_full = smoke_haze_full
 	_smoke_haze.max_alpha = smoke_haze_alpha
 	_smoke_haze.alpha_rate = smoke_haze_fade_in
+	_smoke_haze.wisp_rate = 0.0  # no stray wisps of gun smoke
 	add_child(_smoke_haze)
 	# The gun reticle, over the world and under the HUD.
 	var reticle_layer := CanvasLayer.new()
@@ -344,6 +394,13 @@ func _ready() -> void:
 	_level_up = LevelUpEffect.new()
 	_level_up.name = "LevelUp"
 	add_child(_level_up)
+	_falling_leaves = FallingLeaves.new()
+	_falling_leaves.name = "FallingLeaves"
+	_falling_leaves.wind = _wind
+	add_child(_falling_leaves)
+	_loot_check = LootCheck.new()
+	_loot_check.name = "LootCheck"
+	add_child(_loot_check)
 	_heal_glow = LevelUpEffect.new()
 	_heal_glow.name = "HealGlow"
 	_heal_glow.flash_length = 0.3
@@ -355,6 +412,7 @@ func _ready() -> void:
 	_heal_glow.screen_tint = Color(1.0, 0.2, 0.15, 0.0)  # no whole-screen hue
 	_heal_glow.aura_color = Color(1.0, 0.25, 0.2)
 	_heal_glow.aura_strength = 0.5
+	_heal_glow.rays_alpha = 0.0  # no rays: those are the level-up's
 	_heal_glow.aura_times = Vector3(0.2, 0.8, 0.8)
 	_heal_glow.dot_color = Color(1.0, 0.9, 0.9)
 	_heal_glow.rise_count = 18
@@ -371,11 +429,14 @@ func _ready() -> void:
 	fade_layer.add_child(_fade)
 	var combat: PlayerCombat = _player.get_node_or_null(^"Combat")
 	if combat != null:
+		combat.ate.connect(_on_player_ate)
+		combat.bit.connect(_on_player_bit)
 		combat.swing_started.connect(_on_swing_started)
 		combat.hit_landed.connect(_on_hit_landed)
 		combat.shot_fired.connect(_on_shot_fired)
 		combat.gun_clicked.connect(_combat_audio.play_click)
 		combat.item_swapped.connect(func(_item: HandItem, _drawn: bool) -> void: _game_hud.play_item_sound())
+	add_child(DebugGameSpeed.new())  # Up / Down arrows: game speed (testing)
 	_start_world(start_seed if start_seed != 0 else _random_seed())
 	if debug_start_in_nav:
 		_debug_nav_start.call_deferred()
@@ -407,8 +468,15 @@ func _on_interacted(target: Node2D) -> void:
 		_game_hud.take_all_loot()
 		return
 	if not _loot.has(key):
-		var table: LootTable = target.get_meta(&"loot_table", bush_loot)
-		var contents: Inventory = table.roll(_loot_rng) if table != null else Inventory.new()
+		var contents: Inventory
+		if target.has_meta(&"forage_count"):
+			contents = Inventory.new(1)
+			var item: ItemDefinition = target.get_meta(&"forage_item") if target.has_meta(&"forage_item") else null
+			if item != null and int(target.get_meta(&"forage_count")) > 0:
+				contents.add(item, int(target.get_meta(&"forage_count")))
+		else:
+			var table: LootTable = target.get_meta(&"loot_table", bush_loot)
+			contents = table.roll(_loot_rng) if table != null else Inventory.new()
 		_loot[key] = contents
 		_loot_nodes[key] = target
 		contents.changed.connect(_mark_loot.bind(key))
@@ -426,11 +494,35 @@ func _loot_key(target: Node2D) -> Vector2i:
 	return Vector2i(target.global_position.round())
 
 
-## Its tooltip says "(Empty)" once the thing under [param key] is emptied.
+## Its tooltip says "(Empty)" once the thing under [param key] is emptied, and a bush's
+## berries go. Emptied by the player just now (it had something): a green check pops
+## over it (LootCheck).
 func _mark_loot(key: Vector2i) -> void:
+	var empty: bool = (_loot[key] as Inventory).is_empty()
 	var node: Variant = _loot_nodes.get(key)
+	if empty and bool(_loot_full.get(key, false)) and is_instance_valid(node):
+		_loot_check.play(_loot_check_spot(node as Node2D))
+	_loot_full[key] = not empty
 	if is_instance_valid(node):
-		(node as Node2D).set_meta(&"interact_note", "Empty" if (_loot[key] as Inventory).is_empty() else "")
+		(node as Node2D).set_meta(&"interact_note", "Empty" if empty else "")
+		var berries: Variant = (node as Node2D).get_meta(&"forage_sprite") if (node as Node2D).has_meta(&"forage_sprite") else null
+		if is_instance_valid(berries):
+			(berries as CanvasItem).visible = not empty
+
+
+## Where the "looted" check pops over a bush or crate: the optical middle of its picture
+## (where its opaque pixels weigh, not its padded box; LootCheck.optical_center).
+func _loot_check_spot(target: Node2D) -> Vector2:
+	var sprite := target as Sprite2D
+	if sprite == null or sprite.texture == null:
+		return target.global_position
+	var rect: Rect2 = sprite.get_rect()
+	var middle: Vector2 = LootCheck.optical_center(sprite.texture)
+	if sprite.flip_h:
+		middle.x = 1.0 - middle.x
+	if sprite.flip_v:
+		middle.y = 1.0 - middle.y
+	return sprite.to_global(rect.position + rect.size * middle)
 
 
 ## A segment loaded again: its looted bushes and crates (new nodes) get their loot back.
@@ -469,23 +561,28 @@ func _random_seed() -> int:
 
 
 ## A sword hit something (the player's on an NPC, or an NPC's on the player): the impact
-## burst, a cloud of dust off the body, blood (drops, a splat, stains where it lands; on the
+## burst (no dust since 2026-12-16: dust is for shots into the ground), blood (drops, a splat, stains where it lands; on the
 ## player; the battle haze), the splat sound (and sometimes a grunt), a damage number (on
 ## something with health), maybe a slow-motion kill cam, a camera pop; it starts (or keeps
 ## up) the combat music. A blow on a shield: see _on_blow_blocked.
 func _on_hit_landed(target: Node2D, hit: MeleeHit) -> void:
+	if hit.shot:
+		_impacts.shot_flare(hit.point, (target as CanvasItem).z_index)  # sometimes
 	if hit.blocked:
 		_on_blow_blocked(target, hit)
 		return
-	_impacts.spawn(hit.point, hit.direction, hit.strength, (target as CanvasItem).z_index)
+	# No warm glow where a blow draws blood (it does on shields and the ground).
+	_impacts.spawn(hit.point, hit.direction, hit.strength, (target as CanvasItem).z_index, -1.0, Vector2.ZERO, false)
+	if not hit.shot and hit.attacker == _player:  # his sword blows only
+		_impacts.hit_flare(hit.point, (target as CanvasItem).z_index, hit.heavy, hit.strength)
 	var target_rig: CanvasItem = target.get(&"rig") as CanvasItem
 	var draw_z: int = target.z_index + (target_rig.z_index if target_rig != null else 0)
-	_dust.puff_hit(hit.point, hit.direction, hit.strength, draw_z)
 	_blood.bleed(hit.point, hit.direction, hit.strength, draw_z, target.z_index)
 	_haze.add_blow(hit.point, hit.strength)
 	if target == _player:
 		_player_blood.add_hurt(hit.strength)  # much bloodier from blows taken
 		_screen_blood.flash(hit.strength)
+		_hurt_blur.hit(hit.strength, hit.heavy)  # sometimes
 		_bloodlust.notify_combat()
 	else:
 		if hit.point.distance_to(_player.global_position + Vector2(0.0, -90.0)) <= spatter_reach:
@@ -508,18 +605,16 @@ func _on_hit_landed(target: Node2D, hit: MeleeHit) -> void:
 	if hit.heavy and health != null and float(health) <= 0.0 and hit.attacker == _player:
 		_kill_cam.on_kill(hit.point, true)
 	# A pop like the swing's: a quick hit's size, a heavy one by its strength.
-	_camera.zoom_pop(hit.strength if hit.heavy else _camera.pop_quick_share)
+	# Heavier for a charged sword blow (heavy_hit_pop).
+	_camera.zoom_pop(hit.strength * (heavy_hit_pop if not hit.shot else 1.0) if hit.heavy else _camera.pop_quick_share)
 
 
-## A blow stopped by a shield: sparks off the shield (a smaller burst), a little dust, the
-## block sound, a small camera pop. No blood, no damage. A heavy blow that broke the guard:
-## the full burst, more dust, a heavy hit's camera pop.
+## A blow stopped by a shield: sparks off the shield (a smaller burst), the block sound,
+## a small camera pop. No blood, no damage, no dust. A heavy blow that broke the guard:
+## the full burst, a heavy hit's camera pop.
 func _on_blow_blocked(target: Node2D, hit: MeleeHit) -> void:
-	var target_rig: CanvasItem = target.get(&"rig") as CanvasItem
-	var draw_z: int = target.z_index + (target_rig.z_index if target_rig != null else 0)
 	var share: float = 1.0 if hit.guard_broken else 0.6
 	_impacts.spawn(hit.point, hit.direction, hit.strength * share, (target as CanvasItem).z_index)
-	_dust.puff_hit(hit.point, hit.direction, hit.strength * (0.8 if hit.guard_broken else 0.4), draw_z)
 	_combat_audio.play_block(hit.point, hit.strength)
 	_music.notify_hit()
 	_bloodlust.notify_combat()
@@ -544,22 +639,32 @@ func _on_npc_shot_fired(npc: NpcController, _gun: Gun, muzzle: Vector2, end: Vec
 
 
 ## What every shot shows and sounds like, fired by [param shooter] (the player or a gunner):
-## the flash, bullet, casing and smoke from its gun, the shot and whoosh, the smoke haze;
+## the flash, bullet, casing and smoke from its gun, the shot, the whoosh (misses only), the smoke haze;
 ## where it struck terrain, the impact burst, dust and dirt and a thud.
 func _shot_effects(shooter: PlayerController, muzzle: Vector2, end: Vector2, normal: Vector2, struck: Node2D) -> void:
 	var draw_z: int = shooter.z_index + shooter.rig.z_index
 	var combat: PlayerCombat = shooter.get_node(^"Combat") as PlayerCombat
-	_gun_fx.fire(muzzle, end, draw_z, combat.get_muzzle, combat.get_eject_point())
+	_gun_fx.fire(muzzle, end, draw_z, combat.get_muzzle, combat.get_eject_point(), combat.get_barrel_direction())
 	_impacts.sparks(muzzle, (end - muzzle).normalized(), draw_z)
 	_smoke_haze.add_blow(muzzle, smoke_haze_strength)
 	_combat_audio.play_shot(muzzle)
-	_combat_audio.play_fly(muzzle, end)  # the whoosh, whatever the bullet hits
+	if struck == null:
+		_combat_audio.play_fly(muzzle, end)  # the whoosh: only a miss (off screen or into terrain)
+	_shot_through_bushes(muzzle, end)
 	if struck == null and normal != Vector2.ZERO:
 		# Sparks and dirt fly mostly back toward the shooter: 70% back, 30% off the surface.
 		var back: Vector2 = (muzzle - end).normalized()
 		_impacts.spawn(end, -back, 0.3, shooter.z_index, shot_back_share, normal)
+		_impacts.shot_flare(end, shooter.z_index)  # sometimes
 		_dust.puff_impact(end, normal, 0.35, draw_z, (back * shot_back_share + normal * (1.0 - shot_back_share)).normalized())
 		_combat_audio.play_ground_hit(end)
+
+
+## Bushes the shot passed through wobble (PlantWobble.shot_through).
+func _shot_through_bushes(muzzle: Vector2, end: Vector2) -> void:
+	var plant_wobble: PlantWobble = get_node_or_null(^"PlantWobble") as PlantWobble
+	if plant_wobble != null:
+		plant_wobble.shot_through(muzzle, end)
 
 
 ## An NPC's swing: its sound, if it is near the player (heard like his own).
@@ -685,6 +790,8 @@ func _on_npc_swing_started(npc: NpcController, heavy: bool) -> void:
 
 func _on_swing_started(_weapon: MeleeWeapon, heavy: bool) -> void:
 	_camera.zoom_pop(1.0 if heavy else _camera.pop_quick_share)
+	if randf() < blade_flash_chance:
+		(_player.get_node(^"Combat") as PlayerCombat).flash_blade()
 	_combat_audio.play_swing(_player.global_position + Vector2(0.0, -90.0), heavy)
 	_music.notify_swing()
 	if _music.is_in_combat():
@@ -727,10 +834,14 @@ func _start_world(world_seed: int) -> void:
 	_loot.clear()
 	_loot_nodes.clear()
 	_world.position = Vector2.ZERO
+	_spawn_known = false
+	_world.tree_picker = _pick_tree
 	_world.generate(_segment_seed(0))
 	_layouts[0] = _world.layout
 	_spawn_column = _middle_column(_world.layout)
 	_spawn_point = _world.get_surface_position(_spawn_column)
+	_spawn_known = true
+	_world.refresh_trees()  # (built before the regions were known)
 	_game_hud.minimap.reset(_spawn_point, Vector2.ONE * (_world.get_width() / _world.layout.width()), _world.get_width())
 	_game_hud.minimap.add_segment(0, _world.layout)
 	_on_segment_added(_world, 0, _spawn_column)
@@ -743,6 +854,10 @@ func _process(_delta: float) -> void:
 	if _world.layout == null:
 		return
 	_game_hud.minimap.track(_focus())
+	_camera.zoom_scale = _nav.get_view_zoom() if _nav.active else 1.0  # Nav: wider when fast
+	_camera.offset = _nav.get_view_jitter()  # Nav: shaking while the dead hold him
+	# Nav: the music slows and deepens as he is dragged toward being lost.
+	_music.set_pitch(lerpf(nav_doom_pitch, 1.0, _nav.get_life()) if _nav.active else 1.0)
 	if _nav.active:
 		_game_hud.region_title.show_region(null, false)  # no title at the top in Nav (announced on the way in)
 	else:
@@ -754,13 +869,40 @@ func _process(_delta: float) -> void:
 func _region_at(x: float) -> WorldRegion:
 	if regions.is_empty():
 		return null
-	var meters: float = (x - _spawn_point.x) / pixels_per_meter
+	return regions[posmod(_region_index_at((x - _spawn_point.x) / pixels_per_meter), regions.size())]
+
+
+## Which region (its index: 0 around the spawn point, negative to the west) [param meters]
+## from the spawn point is in.
+func _region_index_at(meters: float) -> int:
 	var index: int = floori(meters / region_length + 0.5)
 	if meters < _region_start(index):
 		index -= 1
 	elif meters >= _region_start(index + 1):
 		index += 1
-	return regions[posmod(index, regions.size())]
+	return index
+
+
+## Which tree grows at world x [param x] (GeneratedWorld.tree_picker): its region's own
+## (WorldRegion.tree_textures, by [param variant_roll]) for tree_share of them, else the
+## world's own (null). Near a border it may be the neighbour's tree instead: its own region
+## wins half the time at the border, rising smoothly to always region_tree_blend m in.
+func _pick_tree(x: float, variant_roll: float, rolls: Vector2) -> Texture2D:
+	if regions.is_empty() or not _spawn_known:
+		return null
+	var meters: float = (x - _spawn_point.x) / pixels_per_meter
+	var index: int = _region_index_at(meters)
+	var from_start: float = meters - _region_start(index)
+	var to_end: float = _region_start(index + 1) - meters
+	var inside: float = minf(from_start, to_end)
+	var own: float = 0.5 + 0.5 * smoothstep(0.0, maxf(region_tree_blend, 0.001), inside)
+	if rolls.x >= own:
+		index += -1 if from_start < to_end else 1
+	var region: WorldRegion = regions[posmod(index, regions.size())]
+	if region.tree_textures.is_empty() or rolls.y >= region.tree_share:
+		return null
+	var count: int = region.tree_textures.size()
+	return region.tree_textures[mini(int(variant_roll * count), count - 1)]
 
 
 ## Where region [param index] starts (m from the spawn point; region 0 is around it).
@@ -775,6 +917,9 @@ func _region_start(index: int) -> float:
 ## the start of the region he died in (see _enter_nav). It has to fly back to the body.
 func _on_player_died() -> void:
 	var soul: Dictionary = GhostBody.capture(_player.rig)
+	# What he held falls from his hands as an enemy's does (only the look: his belt and
+	# backpack keep everything; he draws again once back on his feet).
+	_drop_held(_player, -float(_player.rig.facing))
 	await get_tree().create_timer(death_wait if _nav_start == null else 0.2).timeout
 	var tween: Tween = create_tween()
 	tween.tween_property(_fade, ^"color:a", 1.0, death_fade_out)
@@ -786,9 +931,11 @@ func _on_player_died() -> void:
 		else:
 			await _enter_nav(soul)
 	_music.set_silent(false)  # Nav's music starts (or, respawned, the world's comes back)
+	if _nav.active:
+		_nav.restart_unfold()  # the soul unfolds as the screen clears
 	tween = create_tween()
 	tween.tween_property(_fade, ^"color:a", 0.0, death_fade_in)
-	if _nav.active:
+	if _nav.active and _nav.get_grip_count() == 0:  # (already held: the ring's words instead)
 		_game_hud.announce(_nav_region.name, _nav_region.area, nav_text_color)
 
 
@@ -808,7 +955,7 @@ func _enter_nav(soul: Dictionary) -> void:
 	elif meters >= _region_start(index + 1):
 		index += 1
 	var start_x: float = _spawn_point.x + _region_start(index) * pixels_per_meter
-	if index == 0:
+	if index == 0 or debug_nav_from_spawn:
 		start_x = _spawn_point.x
 	if _nav_start != null:
 		start_x = (_nav_start as Vector2).x
@@ -915,6 +1062,7 @@ func _on_nav_returned(at: Vector2) -> void:
 	_leave_nav()
 	_slain.clear()
 	# The world's music comes back as the screen clears (over the blue's fade).
+	_music.set_pitch(1.0)
 	_music.set_silent(false, return_music_fade)
 	if _player.is_dead():
 		_player.spare_time = return_spare
@@ -977,11 +1125,15 @@ func _ground_below(at: Vector2) -> Vector2:
 ## The souls dragged him under: the run is over. A word on screen, a long fade, and a new
 ## run in a new world: level 1, no XP or gold, the starting items.
 func _on_nav_lost() -> void:
-	_game_hud.announce("Lost in Nav", "The dead dragged your soul into the dark.", nav_text_color)
 	var tween: Tween = create_tween()
 	tween.tween_interval(1.2)
 	tween.tween_property(_fade, ^"color:a", 1.0, 1.6)
+	# Nav's music goes with the light (all of it gone by black), so the new run's music
+	# starts from silence at its normal pitch (set back while nothing is heard).
+	get_tree().create_timer(1.2).timeout.connect(func() -> void: _music.set_silent(true, 1.5))
 	await tween.finished
+	# On the black: "Lost in Nav", its line, and the prompt; any key starts over.
+	await _show_lost_screen()
 	_leave_nav()
 	_slain.clear()
 	_level = 1
@@ -990,12 +1142,82 @@ func _on_nav_lost() -> void:
 	_skill_points = 0
 	_player.max_health = _base_max_health
 	(_player.get_node(^"Inventory") as PlayerInventory).reset_to_start()
+	_player.reset_pose()  # nothing in hand, no weapon poses: he starts the new run as set up
 	_game_hud.set_gold(_gold)
 	_game_hud.character_frame.set_level(_level)
 	_game_hud.set_xp(_xp, level_curve.xp_for(_level), true)
 	_start_world(_random_seed())
+	await get_tree().create_timer(nav_lost_black_time).timeout  # a while in the dark first
+	_music.set_pitch(1.0)  # (now, not next frame: it is set back before anything plays)
+	_music.set_silent(false, return_music_fade)  # the world's music fades in with the light
 	tween = create_tween()
 	tween.tween_property(_fade, ^"color:a", 0.0, death_fade_in * 1.5)
+
+
+signal _restart_pressed
+
+## Lost: on the black, "Lost in Nav" large in the middle with its line under it, then
+## "Press any key to start over." a little below; waits for a key (or a mouse or pad
+## button), then fades the words out.
+func _show_lost_screen() -> void:
+	if _lost_screen == null:
+		_lost_screen = _make_lost_screen()
+	var words: Control = _lost_screen.get_child(0)
+	var prompt: Label = words.get_child(2)
+	words.modulate.a = 0.0
+	prompt.modulate.a = 0.0
+	_lost_screen.visible = true
+	var tween: Tween = create_tween()
+	tween.tween_interval(0.4)
+	tween.tween_property(words, ^"modulate:a", 1.0, 1.0)
+	tween.tween_interval(0.8)
+	tween.tween_property(prompt, ^"modulate:a", 1.0, 0.6)
+	await tween.finished
+	_awaiting_restart = true
+	await _restart_pressed
+	_awaiting_restart = false
+	tween = create_tween()
+	tween.tween_property(words, ^"modulate:a", 0.0, 0.5)
+	await tween.finished
+	_lost_screen.visible = false
+
+
+func _make_lost_screen() -> CanvasLayer:
+	var layer := CanvasLayer.new()
+	layer.name = "LostScreen"
+	layer.layer = 31  # over the fade
+	layer.visible = false
+	add_child(layer)
+	var words := VBoxContainer.new()
+	words.set_anchors_preset(Control.PRESET_FULL_RECT)
+	words.alignment = BoxContainer.ALIGNMENT_CENTER
+	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	words.add_theme_constant_override(&"separation", 10)
+	layer.add_child(words)
+	var lines: Array = [["Lost in Nav", nav_lost_title_size, Color(0.97, 0.96, 0.93), true],
+		["The dead dragged your soul into the dark.", nav_lost_line_size, nav_lost_text_color, false],
+		["Press any key to start over.", nav_lost_prompt_size, Color(0.62, 0.62, 0.62), false]]
+	for line: Array in lines:
+		var label := Label.new()
+		label.text = line[0]
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if line[3]:
+			label.add_theme_font_override(&"font", HudPanel.bold_font())
+		label.add_theme_font_size_override(&"font_size", int(line[1]))
+		label.add_theme_color_override(&"font_color", line[2])
+		words.add_child(label)
+	(words.get_child(2) as Label).custom_minimum_size.y = 70.0  # (a little below the rest)
+	(words.get_child(2) as Label).vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	return layer
+
+
+func _input(event: InputEvent) -> void:
+	if not _awaiting_restart or not event.is_pressed() or event.is_echo():
+		return
+	if event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton:
+		get_viewport().set_input_as_handled()
+		_restart_pressed.emit()
 
 
 ## Out of Nav: the living shown again, the camera back on him.
@@ -1009,7 +1231,7 @@ func _leave_nav() -> void:
 
 ## Shows (and runs) or hides (and pauses) the living: NPCs and pickups.
 func _set_living_shown(shown: bool) -> void:
-	for node: Node2D in [_npcs, _pickups]:
+	for node: Node2D in [_npcs, _pickups, _falling_leaves]:
 		node.visible = shown
 		node.process_mode = Node.PROCESS_MODE_INHERIT if shown else Node.PROCESS_MODE_DISABLED
 	# His body: Nav shows a glowing copy of it, without what he held; the real one hides.
@@ -1031,9 +1253,11 @@ func _set_living_shown(shown: bool) -> void:
 	if weather != null:
 		weather.set_held(not shown)
 	# Nor the weather's or the fighting's marks: rain, blood on the ground and on the
-	# screen, the low-health pulse, the bloodlust tint, and weapons knocked flying.
-	var hidden: Array[Node] = [get_node_or_null(^"Rain"), get_node_or_null(^"WeatherFront"), _blood,
-		_screen_blood, _low_health, _bloodlust, _falling_gear]
+	# screen, the low-health pulse, the bloodlust tint, and weapons knocked flying. The sky's
+	# clouds stop too (they'd thin out under the held weather's clear sky), so the weather
+	# is just as it was on the way out.
+	var hidden: Array[Node] = [get_node_or_null(^"Rain"), get_node_or_null(^"WeatherFront"),
+		get_node_or_null(^"Background/Clouds"), _blood, _screen_blood, _low_health, _bloodlust, _falling_gear]
 	for node: Node in hidden:
 		if node == null:
 			continue
@@ -1099,6 +1323,8 @@ func _add_xp(amount: int) -> void:
 ## announced in the middle of the screen (also L, for testing: shows the current level).
 func _play_level_up() -> void:
 	_level_up.play(_player)
+	_impacts.lens_flare(_player.global_position + Vector2(0.0, -_level_up.body_middle),
+		_player.z_index + 300, level_up_flare_intensity, level_up_flare_color)
 	_player.heal_full()
 	_game_hud.announce("Level Up", "You've reached level %d." % _level)
 
@@ -1153,6 +1379,7 @@ func _add_segment(index: int) -> void:
 	var segment: GeneratedWorld = (load(_world.scene_file_path) as PackedScene).instantiate()
 	segment.name = "GeneratedWorld%s%d" % ["L" if index < 0 else "R", absi(index)]
 	segment.share_materials_from = _world
+	segment.tree_picker = _pick_tree
 	segment.position = Vector2(index * _world.get_width(), 0.0)
 	_world.add_sibling(segment, true)
 	await segment.build_over_frames(layout)
@@ -1282,17 +1509,19 @@ func _on_npc_decapitated(npc: NpcController) -> void:
 		var draw_z: int = npc.z_index + npc.rig.z_index
 		# bleed() sends most drops back against its direction: spray them out of the neck.
 		_blood.bleed(neck.origin, -neck.x, lerpf(1.0, 0.25, float(i) / maxf(decapitation_spurts - 1, 1)),
-				draw_z, npc.z_index)
+				draw_z, npc.z_index, false)  # drops only: splats are for impacts
 		await get_tree().create_timer(decapitation_spurt_gap).timeout
 
 
-## A dying NPC lets go of what it held: each item is thrown up and away from the player,
-## spinning, and falls, bounces and fades (FallingGear).
-func _drop_held(npc: NpcController) -> void:
+## A dying NPC (or the player) lets go of what it held: each item is thrown up and away
+## (from the player, or the way [param away] says), spinning, and falls, bounces and fades
+## (FallingGear).
+func _drop_held(npc: PlayerController, away: float = 0.0) -> void:
 	var combat: PlayerCombat = npc.get_node_or_null(^"Combat") as PlayerCombat
 	if combat == null or _falling_gear == null:
 		return
-	var away: float = signf(npc.global_position.x - _player.global_position.x)
+	if away == 0.0:
+		away = signf(npc.global_position.x - _player.global_position.x)
 	if away == 0.0:
 		away = 1.0
 	for item: Dictionary in combat.release_held():
@@ -1415,6 +1644,7 @@ func _scatter_coins(segment: GeneratedWorld, clear_column: int) -> void:
 func _on_pickup_collected(definition: PickupDefinition, amount: int, at: Vector2) -> void:
 	# Coins: their amount is their worth in gold (silver 1, gold 5).
 	if definition.id == &"gold" or definition.id == &"silver":
+		_coin_flare(at)
 		_gold += amount
 		_game_hud.set_gold(_gold)
 		_update_info()
@@ -1426,6 +1656,37 @@ func _on_pickup_collected(definition: PickupDefinition, amount: int, at: Vector2
 		if healed > 0:
 			_damage_numbers.spawn_heal(at + Vector2(0.0, -20.0), healed)
 			_heal_glow.play(_player)
+
+
+## A coin picked up at [param at]: counts the chain of quick pickups, and from the
+## coin_flare_from-th on, sometimes a small white lens flare (ImpactEffects.lens_flare).
+func _coin_flare(at: Vector2) -> void:
+	var now: float = Time.get_ticks_msec() * 0.001
+	_coin_chain = _coin_chain + 1 if now - _coin_chain_at <= coin_chain_gap else 1
+	_coin_chain_at = now
+	if _coin_chain >= coin_flare_from and randf() < coin_flare_chance:
+		var spot: Vector2 = at + Vector2.from_angle(randf() * TAU) * randf() * coin_flare_scatter
+		_impacts.lens_flare(spot, _player.z_index + 300, coin_flare_intensity, Color.WHITE,
+			coin_flare_size * randf_range(0.75, 1.25), PI)
+
+
+## The player swallowed food: its heal_amount in health (not past max), "+N HP" over his
+## mouth and the heart's red glow on him, like a heart pickup.
+func _on_player_bit(mouth: Vector2, facing: int) -> void:
+	_impacts.spit(mouth, facing, _player.z_index)
+
+
+func _on_player_ate(item: ItemDefinition, mouth: Vector2) -> void:
+	if item.heal_amount <= 0 or _player.is_dead():
+		return
+	var before: float = _player.health
+	_player.heal(float(item.heal_amount))
+	var healed: int = roundi(_player.health - before)
+	if healed > 0:
+		# From his middle (the torso), like the XP number from a dying bandit.
+		var chest: Node2D = _player.get_node("Rig").find_child("Torso", true, false) as Node2D
+		_damage_numbers.spawn_heal(chest.global_position if chest != null else mouth + Vector2(0.0, 60.0), healed)
+		_heal_glow.play(_player)
 
 
 ## One of [param choices], picked by [param weights] (same order; missing ones count 1).

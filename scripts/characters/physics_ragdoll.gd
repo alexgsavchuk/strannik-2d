@@ -273,6 +273,15 @@ func launch(bone_name: StringName, velocity: Vector2, spin: float) -> void:
 			return
 
 
+## Caps the sideways speed (px/s, either way) of the part of [param bone_name]: a severed
+## head mustn't keep the whole blow's knockback and sail off.
+func limit_side_speed(bone_name: StringName, max_speed: float) -> void:
+	for b: int in _bones.size():
+		if _bones[b].name == bone_name:
+			_v[b].x = clampf(_v[b].x, -max_speed, max_speed)
+			return
+
+
 ## Gives a severed part (e.g. a head) its own feel: [param gravity_scale] × gravity (feels
 ## heavier), [param restitution] (bounce off the ground, 0..1), and ground damping (1/s) for
 ## its slide and spin, so it settles instead of rolling on. Below [param stop_speed] (px/s)

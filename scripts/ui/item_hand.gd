@@ -19,6 +19,10 @@ extends Control
 ## - Double click equips a backpack item (swapping out what was worn) or unequips a worn
 ##   one into the first empty backpack slot. Weapons and shields (a hand item) go on the
 ##   first empty quick belt slot instead; double click on the belt puts one in the backpack.
+## - Double click on food (backpack or quick belt) eats one (since 2026-12-16), if it is off
+##   cooldown and the hands are free.
+## - The quick belt also holds stacks of food (since 2026-12-16), moved, split and merged
+##   like backpack stacks.
 ## - The quick belt holds single items with a hand item, like an equipment slot: they move
 ##   between its slots and to and from the backpack (or straight from the loot). Put on the
 ##   belt from elsewhere (a drop or a double click), it is drawn into the hand at once.
@@ -103,7 +107,8 @@ func on_pressed(slot: ItemSlot, event: InputEventMouseButton) -> void:
 		return
 	if event.button_index == MOUSE_BUTTON_RIGHT:
 		# Right-click takes one from the backpack or equipment, never from a loot list.
-		if ref.kind != ItemSlot.Kind.LOOT and ref.kind != ItemSlot.Kind.QUICK:
+		var quick_food: bool = ref.kind == ItemSlot.Kind.QUICK and _stack_at(ref) != null and _stack_at(ref).item.is_consumable()
+		if ref.kind != ItemSlot.Kind.LOOT and (ref.kind != ItemSlot.Kind.QUICK or quick_food):
 			_take_one(ref)
 		return
 	if event.button_index != MOUSE_BUTTON_LEFT:
@@ -222,6 +227,13 @@ func _toggle_worn(ref: Dictionary) -> void:
 	var stack: ItemStack = _stack_at(ref)
 	if stack == null:
 		return
+	if stack.item.is_consumable():
+		# Food: eaten, one at a time.
+		if ref.kind == ItemSlot.Kind.QUICK:
+			inventory.use_quick(ref.index)
+		elif ref.kind == ItemSlot.Kind.BACKPACK:
+			inventory.use_backpack(ref.index)
+		return
 	if ref.kind == ItemSlot.Kind.EQUIPMENT:
 		var free: int = inventory.backpack.first_empty()
 		if free >= 0 and inventory.set_worn(ref.slot, null):
@@ -296,7 +308,7 @@ func _container(ref: Dictionary) -> Inventory:
 func _stack_at(ref: Dictionary) -> ItemStack:
 	if ref.kind == ItemSlot.Kind.QUICK:
 		var tool: ItemDefinition = inventory.get_quick(ref.index)
-		return ItemStack.new(tool, 1) if tool != null else null
+		return ItemStack.new(tool, inventory.get_quick_count(ref.index)) if tool != null else null
 	if ref.kind == ItemSlot.Kind.EQUIPMENT:
 		var item: ItemDefinition = inventory.get_worn(ref.slot)
 		return ItemStack.new(item, 1) if item != null else null
@@ -314,7 +326,8 @@ func _pick(ref: Dictionary, amount: int) -> bool:
 		if not inventory.set_worn(ref.slot, null):
 			return false  # e.g. the bag
 	elif ref.kind == ItemSlot.Kind.QUICK:
-		inventory.set_quick(ref.index, null)
+		var left: int = stack.count - amount
+		inventory.set_quick(ref.index, stack.item if left > 0 else null, left)
 	else:
 		var container: Inventory = _container(ref)
 		var rest: int = stack.count - amount
@@ -331,11 +344,17 @@ func _pick(ref: Dictionary, amount: int) -> bool:
 ## Puts [param stack] into [param ref]; returns what's left in the hand (null: none).
 func _put(ref: Dictionary, stack: ItemStack) -> ItemStack:
 	if ref.kind == ItemSlot.Kind.QUICK:
-		if stack.count != 1 or not PlayerInventory.fits_belt(stack.item):
+		if not PlayerInventory.fits_belt(stack.item) or (stack.count != 1 and not stack.item.is_consumable()):
 			return stack
 		var was: ItemDefinition = inventory.get_quick(ref.index)
-		inventory.set_quick(ref.index, stack.item)
-		return ItemStack.new(was, 1) if was != null else null
+		var was_count: int = inventory.get_quick_count(ref.index)
+		if was == stack.item and stack.item.is_consumable():
+			# The same food: merged, up to a full stack.
+			var moved: int = mini(stack.count, maxi(stack.item.max_stack, 1) - was_count)
+			inventory.set_quick(ref.index, was, was_count + moved)
+			return ItemStack.new(stack.item, stack.count - moved) if stack.count > moved else null
+		inventory.set_quick(ref.index, stack.item, stack.count)
+		return ItemStack.new(was, was_count) if was != null else null
 	if ref.kind == ItemSlot.Kind.EQUIPMENT:
 		if stack.count != 1 or not inventory.fits(stack.item, ref.slot):
 			return stack

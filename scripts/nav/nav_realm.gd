@@ -3,14 +3,14 @@ extends Node
 ## Nav, the world of the dead. When the player dies his soul crosses it back to his body:
 ## the living world shown as a ghostly copy of itself (nav_world.gdshader over the world),
 ## his soul ([GhostBody]) flying freely through everything (move left/right, fly up/down;
-## hold run to sprint; double-tap a direction to dash), swimming toward the mouse (its
+## hold run to sprint), swimming toward the mouse (its
 ## head points at the cursor, the body bending after it, legs and arms trailing), and the
 ## souls of everyone he killed since his last crossing waiting where they died, swimming
 ## too. They notice him (already coming as they come into view), chase (turning only so
 ## fast, so they can be juked) and lunge, and grab on to his feet; each one holding slows
-## him, and a dash throws one off. Held, his life drains (at one rate however many hold
-## on), shown by a ring around him, and the screen darkens; empty, he is lost
-## ([signal lost]). Free, it refills. Reaching his body he goes back into it
+## him. Held by the legs, he is dragged down (faster the more hold on) and must hammer
+## nav_struggle to fill a ring around him and throw them all off; dragged all the way down,
+## he is lost ([signal lost]). The screen darkens and greys as he sinks. Reaching his body he goes back into it
 ## ([signal returned]).
 ##
 ## The level decides what happens around it (fades, the living world hidden, streaming
@@ -23,6 +23,8 @@ signal merging(time: float)
 signal returned(at: Vector2)
 ## The souls dragged it down: the run is over.
 signal lost
+## Souls have just taken hold of him (none held him a moment ago).
+signal gripped
 
 @export var settings: NavSettings
 
@@ -38,21 +40,48 @@ var bottom_limit: float = INF
 
 var _soul: GhostBody
 var _velocity: Vector2 = Vector2.ZERO
-var _dash_left: float = 0.0
-var _dash_wait: float = 0.0
-var _dash_dir: Vector2 = Vector2.ZERO
 ## The soul's swimming: {heading (its rotation, 0 upright), legs and arms (where they
 ## point, trailing heading), phase (the sway)}. Each soul of the slain has its own.
 var _swim_state: Dictionary = _new_swim()
 ## What the camera follows: the soul, except that while souls hold it, it stays put (only
 ## rising with the soul), so the soul is dragged down off the screen.
 var _anchor: Node2D
-var _life: float = 1.0  # 0..1: drains while held, refills while free; empty, he is lost
-var _grip_effect: float = 0.0  # 0..1: the screen's darkening (eased 1 - life)
+var _view_zoom: float = 1.0  # see get_view_zoom
+var _dragged: float = 0.0  # px dragged down while held (eases off while free); drag_depth: lost
+var _struggle: float = 0.0  # 0..1: the ring's fill (presses while held); full, they're thrown off
+var _ring_pop: float = 0.0  # 0..1: the ring's bounce after a press
+var _was_held: bool = false  # (a new grab starts the ring empty)
+var _release_glow: Sprite2D  # breaking free: a flash of Nav's blue
+var _release_time: float = INF  # since the last break (INF: none showing)
+var _flash_layer: CanvasLayer  # breaking free: the whole screen flashes too
+var _pulse_layer: CanvasLayer  # a heartbeat-like pulse over the screen's edges (grabbed, freed)
+var _pulse_material: ShaderMaterial
+var _pulse_time: float = INF  # since it started (INF: none)
+var _pulse_strength: float = 0.0
+var _pulse_length: float = 0.6
+var _jitter: Vector2 = Vector2.ZERO  # held: the view's shake (see get_view_jitter)
+var _jitter_goal: Vector2 = Vector2.ZERO
+var _jitter_clock: float = 0.0
+var _screamers: Array[AudioStreamPlayer] = []
+var _scream_in: float = 8.0  # to the next distant scream (s)
+var _flare: Array[Sprite2D] = []  # the body's lens flare: streak, star, rings
+var _body_rays: Array[Sprite2D] = []  # faint rays from his body, two layers turning apart
+var _body_glow: NavTrail  # bokeh and motes drifting from his body  # a small pool for the grabbing souls' screams
+var _rays: Sprite2D  # ...and sun rays burst from him, with a flare streak across them
+var _streak: Sprite2D
+var _rays_spin: float = 1.0
+var _flash_rect: ColorRect
+var _spin_time: float = INF  # since the last break: his flips (INF: none)
+var _spin_way: float = 1.0
+var _recenter_time: float = 0.0
+var _held_time: float = 0.0  # how long the dead have held him this time (s)
+var _held_fade: float = 0.0  # the pointer's blue-to-grey (NavPointer.held_fade)
+var _recenter_y: float = NAN  # free and too low: the height he is carried back up to (NAN: none)
+var _grip_effect: float = 0.0  # 0..1: the screen's darkening and greying (eased drag share)
+var _trail: NavTrail  # his soul's faint smoke and motes as it moves
 var _ring_alpha: float = 0.0  # the life ring's opacity, fading in while held
 var _post_layer: CanvasLayer
 var _post_material: ShaderMaterial
-var _taps: Dictionary = {}  # action -> when it was last pressed (s)
 var _shades: Array[Dictionary] = []
 var _pool: Array[GhostBody] = []
 var _body_at: Vector2 = Vector2.ZERO
@@ -70,6 +99,9 @@ var _body_material: ShaderMaterial
 var _body_copies: Array[Dictionary] = []  # {copy: Sprite2D, source: Sprite2D}
 var _body_rig: HumanoidRig
 var _merging: bool = false  # drawn into the body (see merge_reach)
+## Unfolding from the corpse's shape on waking (see settings.unfold_time): time since it
+## began (INF: not); the corpse's bone angles are the soul's pose_angles meanwhile.
+var _unfold_clock: float = INF
 var _merge_time: float = 0.0
 var _merge_from: Vector2 = Vector2.ZERO
 var _silhouettes: Dictionary = {}  # NpcController -> {shape: Node2D, rect: Rect2 (global), touch: 0..1, seed}
@@ -94,9 +126,6 @@ var cloud_textures: Array[Texture2D] = []
 
 enum State { HOVER, NOTICE, CHASE, LUNGE, REST, GRAB, DAZED, RETURN }
 
-const ACTIONS: Dictionary = {
-	&"move_left": Vector2.LEFT, &"move_right": Vector2.RIGHT, &"fly_up": Vector2.UP, &"fly_down": Vector2.DOWN,
-}
 
 
 func _ready() -> void:
@@ -197,6 +226,55 @@ func _ready() -> void:
 	_halo.material = add
 	_halo.z_index = -5
 	_soul_layer.add_child(_halo)
+	_release_glow = Sprite2D.new()
+	_release_glow.name = "ReleaseGlow"
+	_release_glow.texture = _soft_texture()
+	_release_glow.material = add
+	_release_glow.z_index = 12
+	_release_glow.visible = false
+	_soul_layer.add_child(_release_glow)
+	_rays = Sprite2D.new()
+	_rays.name = "ReleaseRays"
+	_rays.texture = rays_texture()
+	_rays.material = add
+	_rays.z_index = 9  # behind his soul (10)
+	_rays.visible = false
+	_soul_layer.add_child(_rays)
+	_streak = Sprite2D.new()
+	_streak.name = "ReleaseStreak"
+	_streak.texture = _soft_texture()
+	_streak.material = add
+	_streak.z_index = 9
+	_streak.visible = false
+	_soul_layer.add_child(_streak)
+	_pulse_layer = CanvasLayer.new()
+	_pulse_layer.name = "Pulse"
+	_pulse_layer.layer = 10  # over the world and the darkening, under the flash and the ring
+	_pulse_layer.visible = false
+	add_child(_pulse_layer)
+	var pulse_rect := TextureRect.new()
+	pulse_rect.texture = preload("res://assets/effects/low_health.png")
+	pulse_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	pulse_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pulse_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pulse_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pulse_material = ShaderMaterial.new()
+	_pulse_material.shader = preload("res://assets/shaders/low_health_pulse.gdshader")
+	_pulse_material.set_shader_parameter(&"grey", 1.0)
+	_pulse_material.set_shader_parameter(&"tint", settings.pulse_tint)
+	_pulse_material.set_shader_parameter(&"center", settings.pulse_center)
+	pulse_rect.material = _pulse_material
+	_pulse_layer.add_child(pulse_rect)
+	_flash_layer = CanvasLayer.new()
+	_flash_layer.name = "ReleaseFlash"
+	_flash_layer.layer = 11  # over the world and the darkening, under the pointer and ring
+	_flash_layer.visible = false
+	add_child(_flash_layer)
+	_flash_rect = ColorRect.new()
+	_flash_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_flash_rect.material = add
+	_flash_layer.add_child(_flash_rect)
 	_body_group = CanvasGroup.new()
 	_body_group.name = "Body"
 	_body_group.fit_margin = maxf(24.0, settings.body_aura_radius * 1.6)
@@ -208,6 +286,31 @@ func _ready() -> void:
 	_body_material.set_shader_parameter(&"aura", settings.body_aura)
 	_body_material.set_shader_parameter(&"aura_radius", settings.body_aura_radius)
 	_body_group.material = _body_material
+	# Behind the body: faint slow rays, and a steady glow of bokeh and motes.
+	for i: int in 2:
+		var rays := Sprite2D.new()
+		rays.name = "BodyRays%d" % i
+		rays.texture = rays_texture(true)
+		rays.material = add
+		rays.z_index = -4
+		rays.visible = false
+		rays.rotation = float(i) * 1.3
+		_soul_layer.add_child(rays)
+		_body_rays.append(rays)
+	# The body's lens flare: a streak, a star, and three rings (placed each frame).
+	for i: int in 5:
+		var part := Sprite2D.new()
+		part.name = "BodyFlare%d" % i
+		part.texture = _soft_texture() if i < 2 else _ring_texture()
+		part.material = add
+		part.z_index = 3
+		part.visible = false
+		_soul_layer.add_child(part)
+		_flare.append(part)
+	_body_glow = NavTrail.new()
+	_body_glow.name = "BodyGlow"
+	_body_glow.z_index = -4
+	_soul_layer.add_child(_body_glow)
 	_soul_layer.add_child(_body_group)
 	_body_motes = _make_body_motes()
 	_soul_layer.add_child(_body_motes)
@@ -215,6 +318,10 @@ func _ready() -> void:
 	_soul.name = "PlayerSoul"
 	_soul.z_index = 10
 	_soul_layer.add_child(_soul)
+	_trail = NavTrail.new()
+	_trail.name = "Trail"
+	_trail.z_index = -1
+	_soul.add_child(_trail)
 	# The pointer to the body: over the screen filters (so it stays white) and the HUD.
 	_pointer_layer = CanvasLayer.new()
 	_pointer_layer.name = "NavPointer"
@@ -275,13 +382,15 @@ func enter(soul_snapshot: Dictionary, start: Vector2, body_at: Vector2, slain: A
 	_soul.merge_targets.clear()
 	_white.color.a = 0.0
 	_time = 0.0
-	_life = 1.0
+	_dragged = 0.0
+	_struggle = 0.0
+	_was_held = false
+	_ring_pop = 0.0
+	_release_time = INF
+	_release_glow.visible = false
 	_grip_effect = 0.0
 	_ring_alpha = 0.0
 	_velocity = Vector2.ZERO
-	_dash_left = 0.0
-	_dash_wait = 0.0
-	_taps.clear()
 	_body_at = body_at
 	_update_hue()
 	_soul.setup(soul_snapshot, _soul_tint(start), _rng)
@@ -292,10 +401,16 @@ func enter(soul_snapshot: Dictionary, start: Vector2, body_at: Vector2, slain: A
 	_soul.looking = false
 	_soul.position = start
 	_soul.rotation = 0.0
+	# Its limbs as set up (nothing left over from the last crossing).
+	for bend: StringName in [&"torso_bend", &"head_bend", &"thigh_bend", &"knee_bend", &"kick", &"arm_swing", &"reach",
+			&"leg_split", &"knee_split", &"arm_split"]:
+		_soul.set(bend, 0.0)
+	_soul.velocity = Vector2.ZERO
 	_swim_state = _new_swim()
 	_anchor.global_position = start
 	_soul.scale = Vector2.ONE
 	_soul.facing = 1 if body_at.x >= start.x else -1
+	_start_unfold(body_rig)
 	_soul.set_strength(settings.soul_alpha)
 	_soul.visible = true
 	_marker.position = body_at
@@ -307,6 +422,7 @@ func enter(soul_snapshot: Dictionary, start: Vector2, body_at: Vector2, slain: A
 		if body == null:
 			body = GhostBody.new()
 			_soul_layer.add_child(body)
+		body.shoulder_drop = settings.shade_shoulder_drop
 		body.setup(snapshot, _soul_tint(entry.at), _rng, true, 0.72, false)
 		body.wisp_alpha = settings.wisp_alpha
 		var home: Vector2 = (entry.at as Vector2) + Vector2(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.6, -0.4)) \
@@ -317,6 +433,9 @@ func enter(soul_snapshot: Dictionary, start: Vector2, body_at: Vector2, slain: A
 		body.visible = false
 		_shades.append({"body": body, "home": home, "pos": home, "vel": Vector2.ZERO, "state": State.HOVER,
 			"timer": 0.0, "speed": settings.chase_speed * (1.0 + _rng.randf_range(-1.0, 1.0) * settings.chase_spread),
+			"surge_rate": _rng.randf_range(settings.chase_surge_rate.x, settings.chase_surge_rate.y),
+			"burst_in": _rng.randf_range(settings.chase_burst_interval.x, settings.chase_burst_interval.y),
+			"burst_left": 0.0,
 			"phase": _rng.randf() * TAU, "grip": Vector2.ZERO, "held": 0.0, "shown": 0.0, "swim": _new_swim()})
 	_post_material.set_shader_parameter(&"grip", 0.0)
 	_post_layer.visible = false
@@ -350,6 +469,20 @@ func leave() -> void:
 		_pool.append(body)
 	_shades.clear()
 	_soul.clear_wisp()
+	_release_time = INF
+	_release_glow.visible = false
+	_flash_layer.visible = false
+	_pulse_layer.visible = false
+	_pulse_time = INF
+	_jitter = Vector2.ZERO
+	_rays.visible = false
+	_streak.visible = false
+	if _spin_time != INF:
+		_soul.pose_blend = 0.0
+		_soul.pose_angles.clear()
+		_soul.set_flash(0.0)
+	_spin_time = INF
+	_recenter_y = NAN
 	_show_body(null)
 	_look_layer.visible = false
 	_soul_layer.visible = false
@@ -361,6 +494,9 @@ func leave() -> void:
 	_white_layer.visible = false
 	_merging = false
 	_soul.merge = 0.0
+	_unfold_clock = INF
+	_soul.pose_blend = 0.0
+	_view_zoom = 1.0
 	_set_drifting(false)
 
 
@@ -379,11 +515,33 @@ func get_camera_target() -> Node2D:
 	return _anchor
 
 
+## How much the camera's zoom is scaled (1 still, less moving fast: a wider view).
+func get_view_zoom() -> float:
+	return _view_zoom
+
+
+## Widens the view with the soul's speed (see settings.sprint_zoom).
+func _update_view_zoom(delta: float) -> void:
+	var s: NavSettings = settings
+	var speed: float = _velocity.length()
+	var goal: float = 1.0
+	if speed <= s.fly_speed:
+		goal = lerpf(1.0, s.fly_zoom, smoothstep(0.0, maxf(s.fly_speed, 1.0), speed))
+	else:
+		goal = lerpf(s.fly_zoom, s.sprint_zoom, clampf(inverse_lerp(s.fly_speed, s.sprint_speed, speed), 0.0, 1.0))
+	var rate: float = s.zoom_out_rate if goal < _view_zoom else s.zoom_in_rate
+	_view_zoom = lerpf(_view_zoom, goal, 1.0 - exp(-rate * delta))
+
+
 ## Puts the soul at [param at] (global, its hip), e.g. once the ground there is built.
 func place_soul(at: Vector2) -> void:
 	_soul.position = at
 	_anchor.global_position = at
 	_soul.clear_wisp()
+	# Placed once the ground is built (the screen still black): the unfold starts over.
+	if not _soul.pose_angles.is_empty() and not _merging:
+		_unfold_clock = 0.0
+		_unfold_step(0.0)
 
 
 ## How many souls hold on now.
@@ -405,6 +563,7 @@ func _step(delta: float) -> void:
 		return
 	var holding: int = get_grip_count()
 	_move_soul(delta, holding)
+	_unfold_step(delta)
 	_move_shades(delta)
 	if _done:
 		return
@@ -414,7 +573,7 @@ func _step(delta: float) -> void:
 	elif center.distance_to(_body_at) < settings.body_reach:
 		_done = true
 		returned.emit(_body_at)
-	elif _life <= 0.0:
+	elif _dragged >= settings.drag_depth:
 		_done = true
 		lost.emit()
 
@@ -472,11 +631,19 @@ func _flicker_silhouettes() -> void:
 
 ## Near enough, the soul is drawn into the body: control is gone, the souls let go.
 func _start_merge() -> void:
+	_unfold_clock = INF
+	_soul.pose_blend = 0.0
 	_merging = true
 	_done = true
 	_merge_time = 0.0
 	_merge_from = _soul.position
 	_soul.facing = _body_rig.facing  # the shape it takes faces the body's way
+	# The corpse's joint angles, to fold into (as the unfold, in reverse).
+	var angles: PackedFloat32Array = []
+	for bone: Bone2D in _body_rig._bones:
+		angles.append(bone.rotation)
+	_soul.pose_angles = angles
+	_soul.merge = 0.0
 	merging.emit(settings.merge_time)
 	for shade: Dictionary in _shades:
 		if shade.state == State.GRAB:
@@ -485,35 +652,151 @@ func _start_merge() -> void:
 	_white_layer.visible = true
 
 
-## Drawn in: it drifts onto the body (eased), its sprites turning into the ragdoll's, its
+## Drawn in: it drifts onto the body (eased, hip to hip), its joints bending into the ragdoll's, its
 ## swimming bends and turn easing out, the screen whitening; at the end, back.
 func _merge_step(delta: float) -> void:
 	var s: NavSettings = settings
 	_merge_time += delta
 	var t: float = clampf(_merge_time / maxf(s.merge_time, 0.01), 0.0, 1.0)
 	var eased: float = smoothstep(0.0, 1.0, t)
-	_soul.position = _merge_from.lerp(_body_at, eased)
+	# Its hip (its origin) onto the corpse's hip, its joints bending into the corpse's.
+	var hip: Vector2 = _body_rig._bones[0].global_position if not _body_rig._bones.is_empty() else _body_at
+	_soul.position = _merge_from.lerp(hip, eased)
 	_soul.velocity = Vector2.ZERO
 	_velocity = Vector2.ZERO
 	_anchor.global_position = _anchor.global_position.lerp(_soul.position, 1.0 - exp(-4.0 * delta))
 	var calm: float = 1.0 - exp(-3.0 * delta)
 	_soul.rotation = lerp_angle(_soul.rotation, 0.0, calm)
 	_swim_state.heading = _soul.rotation
-	for bend: StringName in [&"torso_bend", &"head_bend", &"thigh_bend", &"arm_swing", &"knee_bend"]:
+	for bend: StringName in [&"torso_bend", &"head_bend", &"thigh_bend", &"arm_swing", &"knee_bend", &"leg_split",
+			&"knee_split", &"arm_split"]:
 		_soul.set(bend, lerpf(float(_soul.get(bend)), 0.0, calm))
-	var targets: Array[Transform2D] = []
-	for part: Dictionary in GhostBody.body_parts(_body_rig):
-		targets.append((part.sprite as Sprite2D).global_transform)
-	_soul.merge_targets = targets
-	_soul.merge = smoothstep(0.0, 0.85, t)
+	_soul.pose_blend = smoothstep(0.0, 0.85, t)
 	_white.color.a = s.merge_white * pow(t, 1.6)
 	if t >= 1.0:
 		returned.emit(_body_at)
 
 
-## The soul's life left (0..1): it drains while souls hold on.
+## Waking: the soul takes [param rig]'s shape as it lies dead (each joint bent as the
+## corpse's, the joints themselves where the soul's are), facing the corpse's way, to
+## unfold from.
+func _start_unfold(rig: HumanoidRig) -> void:
+	_unfold_clock = INF
+	_soul.pose_blend = 0.0
+	_soul.pose_angles.clear()
+	if rig == null or settings.unfold_time <= 0.0 or rig._bones.is_empty():
+		return
+	_soul.facing = rig.facing  # (the angles are in the corpse's mirrored space)
+	var angles: PackedFloat32Array = []
+	for bone: Bone2D in rig._bones:
+		angles.append(bone.rotation)
+	_soul.pose_angles = angles
+	_unfold_clock = 0.0
+	_unfold_step(0.0)
+
+
+## Unfolding: from the corpse's shape (held a moment) into its own floating pose.
+func _unfold_step(delta: float) -> void:
+	if _unfold_clock == INF:
+		return
+	var s: NavSettings = settings
+	_unfold_clock += delta
+	var t: float = clampf((_unfold_clock - s.unfold_hold) / maxf(s.unfold_time, 0.01), 0.0, 1.0)
+	if t >= 1.0:
+		_unfold_clock = INF
+		_soul.pose_blend = 0.0
+		return
+	_soul.pose_blend = 1.0 - smoothstep(0.0, 1.0, t)
+
+
+## How far a soul's hips sit from what it holds with its arms stretched out over its head:
+## hip to shoulder plus upper arm, forearm and hand (bone lengths, so its pose doesn't matter).
+func _arm_stretch(body: GhostBody) -> float:
+	var hip: Vector2 = body.get_bone_position(&"Hip")
+	var shoulder: Vector2 = body.get_bone_position(&"UpperArmFront")
+	var elbow: Vector2 = body.get_bone_position(&"ForearmFront")
+	var wrist: Vector2 = body.get_bone_position(&"HandFront")
+	return hip.distance_to(shoulder) + shoulder.distance_to(elbow) + elbow.distance_to(wrist) + settings.grip_hand_reach
+
+
+## Starts the unfold over (from the corpse's shape), e.g. as the screen starts to clear.
+func restart_unfold() -> void:
+	if not _soul.pose_angles.is_empty() and not _merging:
+		_unfold_clock = 0.0
+		_unfold_step(0.0)
+
+
+## The first key bound to [param action] ("Space"), for the words on screen.
+static func _key_name(action: StringName) -> String:
+	for event: InputEvent in InputMap.action_get_events(action):
+		var key := event as InputEventKey
+		if key != null:
+			var code: Key = key.physical_keycode if key.keycode == KEY_NONE else key.keycode
+			return OS.get_keycode_string(code)
+	return String(action)
+
+
+func _is_unfolding() -> bool:
+	return _unfold_clock != INF
+
+
+## A soul of the slain's chasing speed now: its own (see chase_spread), surging and
+## flagging on an uneven wave of its own (chase_surge).
+func _shade_speed(shade: Dictionary) -> float:
+	var t: float = _time * TAU * float(shade.get("surge_rate", 0.5)) + float(shade.phase)
+	var wave: float = sin(t) * 0.6 + sin(t * 2.3 + 1.7) * 0.4
+	return float(shade.speed) * (1.0 + settings.chase_surge * wave)
+
+
+## Where a chasing soul heads: his feet, led by his motion by its own lead time (none for
+## some: they come straight at him; up to chase_lead for others, getting ahead of him), and
+## pushed across his way by its own side offset (cutting him off). Re-picked every
+## chase_lead_repick s; fading to his feet themselves once it is within chase_lead_near px.
+func _chase_aim(shade: Dictionary, feet: Vector2, pos: Vector2, delta: float) -> Vector2:
+	var s: NavSettings = settings
+	var repick: float = float(shade.get("lead_in", 0.0)) - delta
+	if repick <= 0.0 or not shade.has("lead"):
+		repick = _rng.randf_range(s.chase_lead_repick.x, s.chase_lead_repick.y)
+		var direct: bool = _rng.randf() < s.chase_direct_share
+		shade["lead"] = 0.0 if direct else _rng.randf_range(0.3, 1.0) * s.chase_lead
+		shade["cut"] = 0.0 if direct else _rng.randf_range(-1.0, 1.0) * s.chase_cut
+	shade["lead_in"] = repick
+	var ahead: Vector2 = (_velocity * float(shade.lead)).limit_length(s.chase_lead_max)
+	var across: Vector2 = Vector2(-_velocity.y, _velocity.x).normalized() * float(shade.cut) 		if _velocity.length() > 60.0 else Vector2.ZERO
+	var near: float = smoothstep(s.chase_lead_near * 0.5, s.chase_lead_near, pos.distance_to(feet))
+	return feet + (ahead + across) * near
+
+
+## A chasing soul's burst (0 none .. 1 full): counts down to the next, then lasts its
+## time (easing off over its last 0.3 s).
+func _chase_burst(shade: Dictionary, delta: float) -> float:
+	var s: NavSettings = settings
+	var left: float = float(shade.get("burst_left", 0.0))
+	if left > 0.0:
+		left -= delta
+	else:
+		var wait: float = float(shade.get("burst_in", s.chase_burst_interval.y)) - delta
+		if wait <= 0.0:
+			wait = _rng.randf_range(s.chase_burst_interval.x, s.chase_burst_interval.y)
+			left = _rng.randf_range(s.chase_burst_time.x, s.chase_burst_time.y)
+		shade["burst_in"] = wait
+	shade["burst_left"] = maxf(left, 0.0)
+	return smoothstep(0.0, 0.3, left)
+
+
+## Nav's current: which way (and how strongly, -1..1 along x) its clouds stream.
+func _current() -> Vector2:
+	return Vector2(_fog_way, 0.0)
+
+
+## How far from lost (0..1): 1 free and safe, 0 dragged all the way down.
 func get_life() -> float:
-	return _life
+	return 1.0 - clampf(_dragged / maxf(settings.drag_depth, 1.0), 0.0, 1.0)
+
+
+## How full the struggle ring is (0..1).
+func get_struggle() -> float:
+	return _struggle
 
 
 func _process(delta: float) -> void:
@@ -555,7 +838,13 @@ func _process(delta: float) -> void:
 	var near: float = 1.0 - clampf(distance / maxf(settings.halo_reach, 1.0), 0.0, 1.0)
 	_halo.position = _body_at
 	_halo.scale = Vector2.ONE * settings.halo_radius * 2.0 / 256.0
-	_halo.modulate = Color(1.0, 1.0, 1.0, settings.halo_alpha * near * near * (0.85 + 0.15 * pulse))
+	# The halo breathes with the pulse and wavers on its own uneven waves (strength and size).
+	var waver: float = 0.5 + 0.3 * sin(_time * 1.7 + 0.6) + 0.2 * sin(_time * 4.1 + 2.3)
+	var swell: float = 1.0 + settings.halo_waver * (0.6 * pulse + 0.4 * sin(_time * 0.9 + 1.4) - 0.3)
+	_halo.scale *= swell
+	_halo.modulate = Color(1.0, 1.0, 1.0, settings.halo_alpha * near * near
+		* lerpf(1.0 - settings.halo_waver * 2.0, 1.0, 0.5 * pulse + 0.5 * waver))
+	_update_body_glow(delta)
 	var to_screen: Transform2D = _soul_layer.get_viewport().get_canvas_transform()
 	# The living: a faint dark fill; the noise pinned to the world.
 	_living_material.set_shader_parameter(&"fill", settings.living_color)
@@ -567,18 +856,31 @@ func _process(delta: float) -> void:
 	_motes.stir(to_screen * _soul_center(), to_screen.basis_xform(_soul.velocity), settings.stir_radius,
 		settings.stir_share, delta)
 	_pointer.point_at(to_screen * _body_at, distance, _body_screen_rect(to_screen))
-	# Held: darker as the life drains, lighter as it refills.
-	_grip_effect = lerpf(_grip_effect, 1.0 - _life, 1.0 - exp(-4.0 * delta))
+	# Dragged down: darker and greyer the nearer he is to lost, back as the drag eases.
+	_grip_effect = lerpf(_grip_effect, 1.0 - get_life(), 1.0 - exp(-4.0 * delta))
 	_post_layer.visible = _grip_effect > 0.002
 	_post_material.set_shader_parameter(&"grip", _grip_effect)
 	_post_material.set_shader_parameter(&"dim", settings.grip_dim)
 	_post_material.set_shader_parameter(&"edge", settings.grip_edge)
-	# The life ring around the soul (with "Shake them off!") while held.
+	_post_material.set_shader_parameter(&"mono", settings.grip_mono)
+	# The struggle ring around the soul (with its words) while held, popping on each press.
 	var held: bool = get_grip_count() > 0 and not _done
 	_ring_alpha = move_toward(_ring_alpha, 1.0 if held else 0.0, settings.ring_fade * delta)
+	_ring_pop = move_toward(_ring_pop, 0.0, settings.ring_pop_decay * delta * maxf(_ring_pop, 0.15))
+	_update_release_glow(delta)
+	_update_pulse_and_jitter(delta)
+	_update_screams(delta)
 	var zoom: float = to_screen.get_scale().x
-	_pointer.ring_at(to_screen * _soul_center(), settings.ring_radius * zoom, _life, _ring_alpha,
-		settings.grip_text, roundi(float(settings.grip_text_size) * zoom), settings.ring_width)
+	var pop: float = sin(minf(_ring_pop, 1.0) * PI * 0.5)  # (eased: a quick swell, a soft settle)
+	_pointer.ring_at(to_screen * _soul_center(), settings.ring_radius * zoom * (1.0 + settings.ring_pop * pop),
+		_struggle, _ring_alpha, settings.grip_text, roundi(float(settings.grip_text_size) * zoom),
+		settings.ring_width, pop, settings.grip_subtext.format({"key": _key_name(&"nav_struggle")}),
+		roundi(float(settings.grip_subtext_size) * zoom))
+	if held:
+		_held_fade = maxf(_held_fade, smoothstep(0.0, 1.0, _held_time / maxf(settings.grip_text_fade, 0.01)))
+	else:
+		_held_fade = move_toward(_held_fade, 0.0, settings.grip_text_revert * delta)
+	_pointer.held_fade = _held_fade
 	_drift(delta)
 
 
@@ -611,6 +913,80 @@ func _soul_tint(at: Vector2) -> Color:
 
 ## Shows [param rig]'s body glowing over Nav (copies of its sprites, following them), or
 ## (null) none.
+## His body's faint rays (two layers turning slowly, opposite ways, each wavering in
+## strength and size on its own uneven waves) and its steady bokeh and motes.
+func _update_body_glow(delta: float) -> void:
+	var s: NavSettings = settings
+	var shown: bool = _body_rig != null and active
+	var tint: Color = _soul_tint(_body_at).lightened(0.4)
+	_body_glow.glow(shown, _body_at, tint, s, _current())
+	_body_motes.gravity = Vector2(_current().x * s.body_mote_current, -20.0)
+	_update_body_flare(shown, tint)
+	for i: int in _body_rays.size():
+		var rays: Sprite2D = _body_rays[i]
+		rays.visible = shown
+		if not shown:
+			continue
+		var t: float = _time * (0.7 + 0.45 * float(i)) + float(i) * 2.1
+		var waver: float = 0.5 + 0.3 * sin(t * 1.3) + 0.2 * sin(t * 2.9 + 1.1)
+		rays.global_position = _body_at
+		rays.rotation += s.body_rays_turn * (1.0 if i == 0 else -0.6) * (0.8 + 0.4 * sin(t * 0.5)) * delta
+		rays.scale = Vector2.ONE * s.body_rays_radius * 2.0 / float(RAYS_SIZE) * (0.92 + 0.1 * sin(t * 0.8 + 0.4))
+		rays.modulate = Color(tint, s.body_rays_alpha * lerpf(0.55, 1.0, waver))
+
+
+## The body's faint lens flare: a thin streak through it and a small star on it, and a
+## few faint rings along the line from it through the middle of the screen (opposite it,
+## as a lens's ghosts), breathing with its pulse.
+func _update_body_flare(shown: bool, tint: Color) -> void:
+	var s: NavSettings = settings
+	for part: Sprite2D in _flare:
+		part.visible = shown
+	if not shown:
+		return
+	var breathe: float = 0.8 + 0.2 * sin(_time * TAU / maxf(s.body_pulse, 0.1))
+	var a: float = s.body_flare_alpha * breathe
+	var to_screen: Transform2D = _soul_layer.get_viewport().get_canvas_transform()
+	var middle: Vector2 = to_screen.affine_inverse() * (_soul_layer.get_viewport().get_visible_rect().size * 0.5)
+	var streak: Sprite2D = _flare[0]
+	streak.global_position = _body_at
+	streak.scale = Vector2(s.body_flare_length, s.body_flare_height) / 256.0 * (0.9 + 0.1 * breathe)
+	streak.modulate = Color(tint, a)
+	var star: Sprite2D = _flare[1]
+	star.global_position = _body_at
+	star.scale = Vector2.ONE * 90.0 / 256.0
+	star.modulate = Color(tint.lerp(Color.WHITE, 0.5), a * 1.4)
+	# The rings: at shares of the way from the body through the middle and beyond.
+	var shares: Array[float] = [0.55, 1.3, 1.75]
+	var sizes: Array[float] = [70.0, 130.0, 46.0]
+	for i: int in 3:
+		var ring: Sprite2D = _flare[2 + i]
+		ring.global_position = _body_at.lerp(middle, shares[i])
+		ring.scale = Vector2.ONE * sizes[i] * 2.0 / 128.0
+		ring.modulate = Color(tint, a * 0.35)
+
+
+## A faint ring with a soft inside: a lens ghost (128 px, made once).
+static func _ring_texture() -> Texture2D:
+	if _ring_cache != null:
+		return _ring_cache
+	var gradient := Gradient.new()
+	gradient.offsets = PackedFloat32Array([0.0, 0.75, 0.9, 1.0])
+	gradient.colors = PackedColorArray([Color(1, 1, 1, 0.25), Color(1, 1, 1, 0.35), Color(1, 1, 1, 0.8), Color(1, 1, 1, 0)])
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.width = 128
+	texture.height = 128
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(1.0, 0.5)
+	_ring_cache = texture
+	return texture
+
+
+static var _ring_cache: Texture2D
+
+
 func _show_body(rig: HumanoidRig) -> void:
 	for entry: Dictionary in _body_copies:
 		(entry.copy as Sprite2D).queue_free()
@@ -777,47 +1153,72 @@ func _make_clouds(front: bool) -> SkyClouds:
 func _move_soul(delta: float, holding: int) -> void:
 	var s: NavSettings = settings
 	var wanted := Vector2(Input.get_axis(&"move_left", &"move_right"), Input.get_axis(&"fly_up", &"fly_down"))
+	if _is_unfolding():
+		wanted = Vector2.ZERO  # still in the corpse's shape: no moving yet
 	if wanted.length() > 1.0:
 		wanted = wanted.normalized()
-	# Dash: a direction pressed twice quickly.
-	_dash_wait = maxf(_dash_wait - delta, 0.0)
-	for action: StringName in ACTIONS:
-		if Input.is_action_just_pressed(action):
-			var last: float = _taps.get(action, -10.0)
-			_taps[action] = _time
-			if _time - last <= s.double_tap_window and _dash_wait <= 0.0 and not _done:
-				_start_dash(ACTIONS[action])
-				_taps[action] = -10.0
-	var share: float = maxf(1.0 - s.slow_per_soul * holding, s.min_speed_share)
+	var can_act: bool = not _done and not _is_unfolding()
+	# Held: each nav_struggle press fills the ring.
+	if Input.is_action_just_pressed(&"nav_struggle") and can_act and holding > 0:
+		_struggle_press()
+	holding = get_grip_count()  # (a press may have thrown them all off)
+	holding = mini(holding, maxi(s.max_counted_souls, 1))  # (never more than this many count)
+	var share: float = 1.0 if holding == 0 else maxf(1.0 - s.first_soul_slow - s.slow_per_soul * float(holding - 1),
+		s.min_speed_share)
 	var top_speed: float = s.sprint_speed if Input.is_action_pressed(&"run") else s.fly_speed
-	if _dash_left > 0.0:
-		_dash_left -= delta
-		_velocity = _dash_dir * s.dash_speed
+	var pull: float = 0.0
+	if holding > 0:
+		# Held by the legs: dragged down, still flying, but slower the more hold on.
+		pull = s.drag_speed + s.drag_per_soul * float(holding - 1)
+		_velocity = _velocity.move_toward(wanted * top_speed * share + Vector2(0.0, pull), s.fly_accel * delta)
 	else:
 		# Pushing, it gets up to speed quickly; let go, it drifts on a little.
 		var rate: float = s.fly_accel if wanted != Vector2.ZERO else s.drift_decel
 		_velocity = _velocity.move_toward(wanted * top_speed * share, rate * delta)
-	# Held, the life drains (one rate, however many hold on); free, it refills.
+	# Held, the drag adds up and the ring slowly empties; free, the drag eases off.
+	if holding > 0 and not _was_held:
+		_struggle = 0.0
+		_held_time = 0.0
+		gripped.emit()
 	if holding > 0:
-		_life = maxf(_life - delta / maxf(s.grip_life_time, 0.01), 0.0)
+		_held_time += delta
+	_was_held = holding > 0
+	if holding > 0:
+		_dragged += pull * delta
+		_struggle = maxf(_struggle - s.struggle_decay * float(holding) * delta, 0.0)
 	else:
-		_life = minf(_life + delta * s.grip_life_recover, 1.0)
+		_dragged = maxf(_dragged - s.drag_recover * delta, 0.0)
+		if _ring_alpha <= 0.0:
+			_struggle = 0.0
 	# Nearing the top or bottom limit it slows smoothly (its speed toward one shrinks with
-	# the distance), so it eases up to it rather than stopping dead.
+	# the distance), so it eases up to it rather than stopping dead. (Dragged, the souls
+	# pull it past the bottom one.)
 	var y: float = _soul.position.y
 	if _velocity.y < 0.0:
 		_velocity.y = maxf(_velocity.y, -maxf(y - top_limit, 0.0) * s.fly_edge_ease)
-	elif _velocity.y > 0.0:
+	elif _velocity.y > 0.0 and holding == 0:
 		_velocity.y = minf(_velocity.y, maxf(bottom_limit - y, 0.0) * s.fly_edge_ease)
 	var at: Vector2 = _soul.position + _velocity * delta
+	# Freed too low: eased back up to the middle-ish height (until there, or held again).
+	if not is_nan(_recenter_y):
+		# Done once there, if held again, if he steers downward himself, or after a while
+		# (it used to hold him above that height until he got there).
+		_recenter_time += delta
+		if holding > 0 or at.y <= _recenter_y + 6.0 or wanted.y > 0.1 or _recenter_time > s.release_recenter_max_time:
+			_recenter_y = NAN
+		else:
+			at.y = lerpf(at.y, _recenter_y, 1.0 - exp(-s.release_recenter_rate * delta))
 	_soul.velocity = _velocity
-	# It keeps within the world's height (eased back if it is below it).
+	# It keeps within the world's height (eased back if it is below it, once free).
 	at.y = maxf(at.y, top_limit)
-	if at.y > bottom_limit:
+	if at.y > bottom_limit and holding == 0:
 		at.y = maxf(move_toward(at.y, bottom_limit, 400.0 * delta), bottom_limit)
 	_soul.position = at
 	_anchor.global_position = _anchor.global_position.lerp(at, 1.0 - exp(-5.0 * delta))
+	_update_view_zoom(delta)
 	_swim_player(delta)
+	_spin_soul(delta)
+	_trail.track(_feet_of(_soul), _velocity, _soul_tint(at).lightened(0.3), s, _current())
 
 
 ## The player's soul swims toward the mouse (see _swim): it faces the cursor's side and
@@ -829,14 +1230,15 @@ func _swim_player(delta: float) -> void:
 	var middle: Vector2 = _soul.global_position + Vector2(0.0, lerpf(_soul.top, _soul.bottom, 0.4) * absf(_soul.global_scale.y))
 	var to_cursor: Vector2 = _cursor() - middle
 	var distance: float = to_cursor.length()
-	if absf(to_cursor.x) > s.face_margin and distance > s.aim_dead_zone:
+	if absf(to_cursor.x) > s.face_margin and distance > s.aim_dead_zone and not _is_unfolding():
 		_soul.facing = 1 if to_cursor.x > 0.0 else -1
 	var pull: float = smoothstep(s.aim_dead_zone, s.aim_full, distance)
 	_swim(_soul, _swim_state, to_cursor, _velocity.length(), delta, true, pull)
 
 
 static func _new_swim() -> Dictionary:
-	return {"heading": 0.0, "legs": 0.0, "arms": 0.0, "phase": 0.0, "rock": 0.0}
+	return {"heading": 0.0, "legs": 0.0, "arms": 0.0, "phase": 0.0, "rock": 0.0, "time": 0.0,
+		"seed": randf() * 100.0}
 
 
 ## Swimming (every soul in Nav): [param body] turns so its head points along
@@ -878,9 +1280,18 @@ func _swim(body: GhostBody, state: Dictionary, toward: Vector2, speed: float, de
 	body.torso_bend = side * ahead * s.chest_lead + wave * sin(phase)
 	# The head leads the turn and, swimming, lifts to look where it goes.
 	body.head_bend = side * ahead * s.head_lead - 0.3 * moving + wave * 0.6 * sin(phase + 0.8)
-	body.thigh_bend = side * legs_behind + sin(rock - 1.2) * s.fishtail * still  # the legs only trail: no kicking
-	body.knee_bend = sin(rock - 2.0) * s.fishtail * 0.6 * still
+	# The legs trail and, swimming, sway like a fish's tail, the knees bending back with it.
+	body.thigh_bend = side * legs_behind + sin(rock - 1.2) * s.fishtail * still + sin(phase - 1.1) * s.swim_thigh_wave * fast
+	body.knee_bend = sin(rock - 2.0) * s.fishtail * 0.6 * still + (0.5 + 0.5 * sin(phase - 1.9)) * s.swim_knee * minf(fast, 1.0)
 	body.arm_swing = -side * arms_behind
+	# Front and back limbs a little apart, by an amount drifting at random (its own).
+	var time: float = float(state.get("time", 0.0)) + delta
+	state["time"] = time
+	var seed: float = float(state.get("seed", 0.0))
+	var w: float = time * TAU * s.limb_split_rate
+	body.leg_split = s.limb_split_legs * (sin(w + seed) * 0.6 + sin(w * 1.7 + seed * 2.3) * 0.4)
+	body.knee_split = s.limb_split_legs * 0.6 * sin(w * 1.3 + seed * 3.1)
+	body.arm_split = s.limb_split_arms * (sin(w * 0.8 + seed * 1.3) * 0.6 + sin(w * 2.1 + seed * 0.7) * 0.4)
 
 
 ## The mouse in the world (global).
@@ -889,27 +1300,46 @@ func _cursor() -> Vector2:
 	return viewport.get_canvas_transform().affine_inverse() * viewport.get_mouse_position()
 
 
-func _start_dash(direction: Vector2) -> void:
-	_dash_dir = direction
-	_dash_left = settings.dash_time
-	_dash_wait = settings.dash_time + settings.dash_cooldown
-	_shake_off()
+## A press while held: the ring fills a little and pops; full, he breaks free.
+func _struggle_press() -> void:
+	_struggle = minf(_struggle + settings.struggle_gain, 1.0)
+	_ring_pop = 1.0
+	if _struggle >= 1.0:
+		_break_free()
 
 
-## A dash throws off the soul holding on longest: flung away, dazed.
-func _shake_off() -> void:
-	var oldest: Dictionary = {}
+## Every soul holding on is thrown off: flung away from him, dazed.
+func _break_free() -> void:
+	var center: Vector2 = _soul_center()
 	for shade: Dictionary in _shades:
-		if shade.state == State.GRAB and (oldest.is_empty() or float(shade.held) > float(oldest.held)):
-			oldest = shade
-	if oldest.is_empty():
-		return
-	var away: Vector2 = ((oldest.pos as Vector2) - _soul_center()).normalized()
-	if away == Vector2.ZERO:
-		away = Vector2.DOWN
-	oldest.vel = (away - _dash_dir * 0.5).normalized() * settings.shake_speed
-	oldest.state = State.DAZED
-	oldest.timer = settings.shake_daze
+		if shade.state != State.GRAB:
+			continue
+		var away: Vector2 = ((shade.pos as Vector2) - center).normalized()
+		if away == Vector2.ZERO:
+			away = Vector2.DOWN
+		shade.vel = away.rotated(_rng.randf_range(-settings.shake_scatter, settings.shake_scatter)) \
+			* settings.shake_speed * _rng.randf_range(0.8, 1.2)
+		shade.state = State.DAZED
+		shade.timer = settings.shake_daze
+	_struggle = 1.0  # (shown full as the ring fades out)
+	_velocity.y = minf(_velocity.y, 0.0)
+	# Free: the drag is gone at once (the screen's colour comes back) and a flash of light.
+	_dragged = 0.0
+	_release_time = 0.0
+	_pulse(settings.release_pulse_strength, settings.release_pulse_time)
+	_trail.burst(_soul_center(), _soul_tint(_soul.position).lightened(0.4), settings, _current())
+	# He tumbles free: flips (backwards, as he faces), slowing as they end.
+	_spin_time = 0.0
+	_spin_way = -float(_soul.facing)
+	_rays_spin = _spin_way  # the rays turn with his flips
+	_soul.pose_angles = _curl_angles()
+	_soul.pose_blend = 1.0
+	_rays.rotation = _rng.randf() * TAU
+	# Too low to go on: he is carried back up toward the middle of his flying range.
+	var low: float = lerpf(top_limit, bottom_limit, settings.release_low_share)
+	if is_finite(top_limit) and is_finite(bottom_limit) and _soul.position.y > low:
+		_recenter_y = lerpf(top_limit, bottom_limit, settings.release_recenter_share)
+		_recenter_time = 0.0
 
 
 ## The middle of the soul's body (global).
@@ -922,7 +1352,6 @@ func _soul_center() -> Vector2:
 func _move_shades(delta: float) -> void:
 	var s: NavSettings = settings
 	var center: Vector2 = _soul_center()
-	var dashing: bool = _dash_left > 0.0
 	# Those holding on hang from the soul's feet, trailing on along its legs' line, each
 	# at its own angle (a fan, so they don't stack).
 	var hip: Vector2 = _soul.global_position
@@ -937,12 +1366,16 @@ func _move_shades(delta: float) -> void:
 	for shade: Dictionary in _shades:
 		var body: GhostBody = shade.body
 		var pos: Vector2 = shade.pos
-		var near: bool = absf(pos.x - center.x) < s.active_distance
+		# Far off, the idle stay hidden and still; once on his trail, they never stop.
+		var hunting_now: bool = shade.state != State.HOVER and shade.state != State.RETURN
+		var near: bool = absf(pos.x - center.x) < s.active_distance or hunting_now
 		body.visible = near
 		if not near:
 			continue
 		shade.shown = minf(float(shade.shown) + delta / 0.8, 1.0)
-		var to_soul: Vector2 = center - pos
+		# They are after his feet, not the rest of him: chasing, lunging and grabbing all
+		# aim there.
+		var to_soul: Vector2 = feet - pos
 		var distance: float = to_soul.length()
 		var vel: Vector2 = shade.vel
 		shade.timer = float(shade.timer) - delta
@@ -958,7 +1391,7 @@ func _move_shades(delta: float) -> void:
 					else:
 						# Still out of view: it is already on its way when it comes in.
 						shade.state = State.CHASE
-						vel = to_soul.normalized() * float(shade.speed)
+						vel = to_soul.normalized() * _shade_speed(shade)
 			State.NOTICE:
 				vel = vel.move_toward(Vector2.ZERO, 300.0 * delta)
 				if shade.timer <= 0.0:
@@ -966,16 +1399,22 @@ func _move_shades(delta: float) -> void:
 			State.CHASE:
 				# Steering turns only so fast, so dodged it carries on a moment and swings
 				# round (the player can juke it); a sharp turn slows it to pivot.
-				var weave := Vector2(-to_soul.y, to_soul.x).normalized() * sin(_time * 2.2 + float(shade.phase)) * 0.35
-				var want: Vector2 = (to_soul.normalized() + weave).normalized()
+				# Each heads for its own idea of where he'll be: some straight at him, some
+				# cutting ahead of him or across his way (_chase_aim).
+				var aim: Vector2 = _chase_aim(shade, feet, pos, delta) - pos
+				var weave := Vector2(-aim.y, aim.x).normalized() * sin(_time * 2.2 + float(shade.phase)) * 0.35
+				var want: Vector2 = (aim.normalized() + weave).normalized()
 				var speed: float = vel.length()
 				var heading: Vector2 = vel / speed if speed > 5.0 else want
 				var off: float = heading.angle_to(want)
 				heading = heading.rotated(clampf(off, -s.chase_turn * delta, s.chase_turn * delta))
-				var goal: float = float(shade.speed) * lerpf(1.0, s.pivot_slow, smoothstep(0.9, 2.4, absf(off)))
-				speed = move_toward(speed, goal, s.chase_accel * delta)
+				var goal: float = _shade_speed(shade) * lerpf(1.0, s.pivot_slow, smoothstep(0.9, 2.4, absf(off)))
+				# Now and then a sudden burst after him (easing off at its end).
+				var burst: float = _chase_burst(shade, delta)
+				goal *= lerpf(1.0, s.chase_burst_boost, burst)
+				speed = move_toward(speed, goal, lerpf(s.chase_accel, s.chase_burst_accel, burst) * delta)
 				vel = heading * speed
-				if distance > s.give_up_distance or _done:
+				if _done:
 					shade.state = State.RETURN
 				elif distance < s.lunge_range:
 					shade.state = State.LUNGE
@@ -1002,14 +1441,30 @@ func _move_shades(delta: float) -> void:
 				fan += sin(_time * 1.3 + float(shade.phase)) * 0.12
 				var grip: Vector2 = (shade.grip as Vector2).slerp(trail.rotated(fan), 1.0 - exp(-4.0 * delta))
 				shade.grip = grip
-				var goal: Vector2 = feet + grip * -body.top * 0.85
-				pos = pos.lerp(goal, 1.0 - exp(-12.0 * delta))
+				# Its arms stretched out over its head to his ankle (each its own foot): it
+				# hangs at its fan angle (see _swim below), its hips an arm's stretch out from
+				# the ankle (hip to shoulder plus the arm's length), with a small, capped
+				# correction that brings the hands (as last posed) exactly onto it.
+				var foot: Vector2 = _soul.get_bone_position(&"FootFront" if spread % 2 == 0 else &"FootBack")
+				shade["foot"] = foot
+				var hands: Vector2 = (body.get_bone_position(&"HandFront") + body.get_bone_position(&"HandBack")) * 0.5
+				var fix: Vector2 = shade.get("fix", Vector2.ZERO)
+				if float(body.reach) > 0.9:
+					fix = (fix + (foot - hands) * minf(delta * 6.0, 1.0)).limit_length(s.grip_fix_max)
+				shade["fix"] = fix
+				var goal: Vector2 = foot + grip * _arm_stretch(body) + fix
+				var follow: float = lerpf(1.0 - exp(-14.0 * delta), 1.0, smoothstep(0.0, 0.35, float(shade.held)))
+				pos = pos.lerp(goal, follow)
 				vel = _velocity
-		# Grabbing: close enough while chasing or lunging, and not while it dashes.
-		if (shade.state == State.CHASE or shade.state == State.LUNGE) and distance < s.grab_radius and not dashing \
+		# Grabbing: close enough while chasing or lunging.
+		if (shade.state == State.CHASE or shade.state == State.LUNGE) and distance < s.grab_radius \
 				and not _done:
 			shade.state = State.GRAB
 			shade.held = 0.0
+			if not shade.get("pulsed", false):  # (each soul's first grab only)
+				shade["pulsed"] = true
+				_pulse(settings.grab_pulse_strength, settings.grab_pulse_time)
+			shade["fix"] = Vector2.ZERO
 			shade.grip = (pos - feet).normalized() if pos.distance_to(feet) > 1.0 else trail
 			shade["slot"] = slot
 			slot += 1
@@ -1024,30 +1479,318 @@ func _move_shades(delta: float) -> void:
 		var holding: bool = shade.state == State.GRAB
 		body.position = pos if holding else pos + Vector2(0.0, sin(_time * 1.9 + float(shade.phase)) * 4.0)
 		body.looking = hunting
-		body.look_point = center
+		body.look_point = feet
 		# Facing its way while it swims fast (belly down), else toward the soul.
 		if holding:
-			body.facing = _soul.facing
+			# Its front toward him: the side of its (turned) body his middle is on, kept
+			# unless he is clearly on the other side (no flicker as he passes over it).
+			var side: float = (center - pos).dot(Vector2.RIGHT.rotated(body.rotation))
+			if absf(side) > s.grip_face_margin:
+				body.facing = 1 if side > 0.0 else -1
 		elif absf(vel.x) > 120.0:
 			body.facing = 1 if vel.x > 0.0 else -1
 		elif hunting and absf(to_soul.x) > 8.0:
 			body.facing = 1 if to_soul.x > 0.0 else -1
 		elif absf(vel.x) > 20.0:
 			body.facing = 1 if vel.x > 0.0 else -1
-		var reach: float = 0.0
-		if shade.state == State.GRAB:
-			reach = 1.0
-		elif hunting:
-			reach = clampf(1.0 - (distance - s.grab_radius) / (s.lunge_range * 1.5), 0.0, 0.9)
+		# Reaching for his feet: holding on (right at his ankle); and while hunting, only
+		# once close to them (within reach_distance), swinging its arms at them, each a
+		# little off (picked afresh for each reach).
+		var reach: float = 1.0 if holding else 0.0
+		if hunting and not holding:
+			reach = s.reach_share * (1.0 - smoothstep(s.reach_distance * 0.5, s.reach_distance, distance))
+		if body.reach < 0.05 and reach > 0.05 and not holding:
+			body.reach_offsets = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * s.reach_arm_spread
+		if holding:
+			body.reach_offsets = Vector2.ZERO
 		body.reach = lerpf(body.reach, reach, minf(delta * 8.0, 1.0))
-		body.reach_point = feet if holding else center
+		body.reach_point = (shade.get("foot", feet) as Vector2) if holding else feet
 		# Swimming as the player's soul does: head along its motion (holding on: toward his
 		# feet, still stroking, so it trails him like a swimmer).
 		if holding:
-			_swim(body, shade.swim, feet - pos, s.fly_speed, delta)
+			_swim(body, shade.swim, -(shade.grip as Vector2), s.fly_speed, delta)
 		else:
 			_swim(body, shade.swim, vel, vel.length(), delta)
+		_sway_shade_arms(shade, body, vel, delta)  # (holding on, its reach overrides them)
 		body.set_strength(s.shade_alpha * float(shade.shown))
+		_trail_of(body).track(_feet_of(body), vel, _soul_tint(pos).lightened(0.3), s, _current())
+
+
+## A soul of the slain's arms: more or less at its sides, swaying a little with its turns
+## (part of _swim's lag) and its momentum (speeding up along its facing sweeps them back,
+## slowing swings them forward), eased so they never snap. Each also has its own drifting
+## front/back split (_swim).
+func _sway_shade_arms(shade: Dictionary, body: GhostBody, vel: Vector2, delta: float) -> void:
+	var s: NavSettings = settings
+	var last: Vector2 = shade.get("last_vel", vel)
+	shade["last_vel"] = vel
+	var accel: float = (vel.x - last.x) / maxf(delta, 0.001) * float(body.facing)
+	var momentum: float = clampf(-accel / 2500.0, -1.0, 1.0) * s.shade_arm_momentum
+	var target: float = clampf(body.arm_swing * s.shade_arm_turn, -0.45, 0.45) + momentum
+	var sway: float = lerpf(float(shade.get("arm_sway", 0.0)), target, 1.0 - exp(-s.shade_arm_ease * delta))
+	shade["arm_sway"] = sway
+	body.arm_swing = sway
+
+
+## Breaking free's flash: from his middle, growing fast and fading (eased out).
+func _update_release_glow(delta: float) -> void:
+	if _release_time == INF:
+		return
+	var s: NavSettings = settings
+	_release_time += delta
+	_update_rays()
+	var t: float = _release_time / maxf(s.release_glow_time, 0.01)
+	if t >= 1.0:
+		_release_glow.visible = false
+		_flash_layer.visible = false
+		if _release_time >= s.release_rays_time:
+			_release_time = INF  # (all of it over)
+		return
+	var grow: float = 1.0 - pow(1.0 - t, 3.0)
+	_release_glow.visible = true
+	_release_glow.global_position = _soul_center()
+	_release_glow.scale = Vector2.ONE * s.release_glow_radius * 2.0 / 256.0 * lerpf(0.35, 1.0, grow)
+	_release_glow.modulate = Color(s.release_glow_color, s.release_glow_alpha * pow(1.0 - t, 2.0))
+	# The whole screen flashes with it, briefer.
+	var flash: float = clampf(_release_time / maxf(s.release_flash_time, 0.01), 0.0, 1.0)
+	_flash_layer.visible = flash < 1.0
+	_flash_rect.color = Color(s.release_glow_color, s.release_flash_alpha * pow(1.0 - flash, 2.0))
+
+
+## A pulse over the screen's edges, as the world's low-health heartbeat (its texture and
+## shader, greyed and tinted Nav's way): a "lub-dub" of [param strength] over [param length] s.
+## A weaker one doesn't cut a stronger one short.
+func _pulse(strength: float, length: float) -> void:
+	if _pulse_time != INF and _pulse_strength * _pulse_envelope() > strength:
+		return
+	_pulse_time = 0.0
+	_pulse_strength = strength
+	_pulse_length = maxf(length, 0.05)
+
+
+## The pulse now (0..1 of its strength): a quick beat, a smaller second one, fading.
+func _pulse_envelope() -> float:
+	var t: float = _pulse_time / _pulse_length
+	if t >= 1.0:
+		return 0.0
+	var first: float = exp(-pow((t - 0.12) / 0.09, 2.0))
+	var second: float = 0.6 * exp(-pow((t - 0.45) / 0.11, 2.0))
+	return clampf(maxf(first, second) * (1.0 - t * 0.3), 0.0, 1.0)
+
+
+func _update_pulse_and_jitter(delta: float) -> void:
+	var s: NavSettings = settings
+	if _pulse_time != INF:
+		_pulse_time += delta
+		var strength: float = _pulse_strength * _pulse_envelope()
+		_pulse_layer.visible = _pulse_time < _pulse_length
+		_pulse_material.set_shader_parameter(&"intensity", strength)
+		if _pulse_time >= _pulse_length:
+			_pulse_time = INF
+	# Held: the view jitters (a new random offset every grip_jitter_step s, eased toward),
+	# more with more holding on.
+	var holding: int = mini(get_grip_count(), maxi(s.max_counted_souls, 1)) if not _done else 0
+	var amount: float = 0.0 if holding == 0 else s.grip_jitter * (1.0 + s.grip_jitter_per_soul * float(holding - 1))
+	_jitter_clock -= delta
+	if _jitter_clock <= 0.0:
+		_jitter_clock = s.grip_jitter_step
+		_jitter_goal = Vector2(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0)) * amount
+	_jitter = _jitter.lerp(_jitter_goal if amount > 0.0 else Vector2.ZERO, 1.0 - exp(-30.0 * delta))
+
+
+## The view's shake while held (px, screen; add to the camera's offset).
+func get_view_jitter() -> Vector2:
+	return _jitter if active else Vector2.ZERO
+
+
+const SCREAM_BUS: StringName = &"NavScreams"
+
+## A distant scream echoing through Nav (one of screams, pitched a little low).
+func _scream() -> void:
+	var s: NavSettings = settings
+	if s.screams.is_empty():
+		return
+	_ensure_scream_bus()
+	var player: AudioStreamPlayer = null
+	for candidate: AudioStreamPlayer in _screamers:
+		if not candidate.playing:
+			player = candidate
+			break
+	if player == null:
+		if _screamers.size() >= 4:
+			return  # (enough screaming at once)
+		player = AudioStreamPlayer.new()
+		player.name = "Scream%d" % _screamers.size()
+		player.bus = SCREAM_BUS
+		add_child(player)
+		_screamers.append(player)
+	player.stream = s.screams[_rng.randi() % s.screams.size()]
+	player.volume_db = s.scream_db + _rng.randf_range(-3.0, 0.0)
+	player.pitch_scale = _rng.randf_range(s.scream_pitch.x, s.scream_pitch.y)
+	player.play()
+
+
+## The screams' bus (made once): far off (high end cut), in a big space (reverb), with
+## two echoes off to the sides.
+static func _ensure_scream_bus() -> void:
+	if AudioServer.get_bus_index(SCREAM_BUS) >= 0:
+		return
+	AudioServer.add_bus()
+	var bus: int = AudioServer.bus_count - 1
+	AudioServer.set_bus_name(bus, SCREAM_BUS)
+	AudioServer.set_bus_send(bus, &"Master")
+	var far := AudioEffectLowPassFilter.new()
+	far.cutoff_hz = 2600.0
+	AudioServer.add_bus_effect(bus, far)
+	var echo := AudioEffectDelay.new()
+	echo.tap1_active = true
+	echo.tap1_delay_ms = 380.0
+	echo.tap1_level_db = -8.0
+	echo.tap1_pan = -0.5
+	echo.tap2_active = true
+	echo.tap2_delay_ms = 820.0
+	echo.tap2_level_db = -13.0
+	echo.tap2_pan = 0.5
+	echo.feedback_active = false
+	AudioServer.add_bus_effect(bus, echo)
+	var space := AudioEffectReverb.new()
+	space.room_size = 0.9
+	space.damping = 0.6
+	space.wet = 0.45
+	space.dry = 0.7
+	AudioServer.add_bus_effect(bus, space)
+
+
+## Counts down to the next distant scream while in Nav.
+func _update_screams(delta: float) -> void:
+	_scream_in -= delta
+	if _scream_in > 0.0:
+		return
+	_scream_in = _rng.randf_range(settings.scream_interval.x, settings.scream_interval.y)
+	if not _done:
+		_scream()
+
+
+## The sun rays and flare streak bursting from him as he breaks free: up at once, then
+## widening a little, turning slowly and fading over release_rays_time s.
+func _update_rays() -> void:
+	var s: NavSettings = settings
+	var t: float = _release_time / maxf(s.release_rays_time, 0.01)
+	_rays.visible = t < 1.0
+	_streak.visible = t < 1.0
+	if t >= 1.0:
+		return
+	var center: Vector2 = _soul_center()
+	var strength: float = smoothstep(0.0, 0.06, t) * pow(1.0 - t, 1.6)
+	_rays.global_position = center
+	_rays.scale = Vector2.ONE * s.release_rays_radius * 2.0 / float(RAYS_SIZE) * lerpf(0.55, 1.0, 1.0 - pow(1.0 - t, 2.0))
+	_rays.rotation += _rays_spin * s.release_rays_turn * (1.0 - t) * get_process_delta_time()  # (slowing as his flips do)
+	_rays.modulate = Color(s.release_rays_color, s.release_rays_alpha * strength)
+	# The streak: wide and thin, fading sooner.
+	_streak.global_position = center
+	_streak.scale = Vector2(s.release_rays_radius * 2.6, s.release_streak_height) / 256.0 * lerpf(0.7, 1.0, t)
+	_streak.modulate = Color(s.release_rays_color, s.release_rays_alpha * 0.8 * strength * (1.0 - t))
+
+
+const RAYS_SIZE: int = 256
+
+## Sun rays: thin and broad shafts at random angles and strengths, fading out from a soft
+## core (made once).
+## [param wide] (his body's): fewer, broader shafts reaching further out, and no core.
+static func rays_texture(wide: bool = false) -> Texture2D:
+	if (_wide_rays_cache if wide else _rays_cache) != null:
+		return _wide_rays_cache if wide else _rays_cache
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7311 if not wide else 5209
+	var rays: Array[Vector3] = []  # angle, width (rad), strength
+	for i: int in (12 if wide else 18):
+		var width: float = rng.randf_range(0.14, 0.3) if wide else rng.randf_range(0.06, 0.16)
+		rays.append(Vector3(rng.randf() * TAU, width, rng.randf_range(0.35, 1.0)))
+	var image := Image.create(RAYS_SIZE, RAYS_SIZE, false, Image.FORMAT_RGBA8)
+	var half: float = RAYS_SIZE * 0.5
+	for y: int in RAYS_SIZE:
+		for x: int in RAYS_SIZE:
+			var d := Vector2(float(x) + 0.5 - half, float(y) + 0.5 - half) / half
+			var r: float = d.length()
+			if r >= 1.0:
+				image.set_pixel(x, y, Color(1, 1, 1, 0))
+				continue
+			var angle: float = d.angle()
+			var shaft: float = 0.0
+			for ray: Vector3 in rays:
+				var off: float = angle_difference(angle, ray.x) / ray.y
+				shaft = maxf(shaft, ray.z * exp(-off * off))
+			var fall: float = pow(1.0 - r, 1.1 if wide else 1.8)
+			var core: float = 0.0 if wide else exp(-r * r * 30.0) * 0.5
+			image.set_pixel(x, y, Color(1, 1, 1, clampf(shaft * fall * smoothstep(0.0, 0.12, r) + core, 0.0, 1.0)))
+	var texture := ImageTexture.create_from_image(image)
+	if wide:
+		_wide_rays_cache = texture
+	else:
+		_rays_cache = texture
+	return texture
+
+
+static var _rays_cache: Texture2D
+static var _wide_rays_cache: Texture2D
+
+
+## Freed: he flips release_spin_turns times over release_spin_time s, fast at first and
+## slowing (cubic ease-out), ending upright (whole turns), on top of his swimming tilt. He
+## starts curled up (CURL), easing back to his own limbs over release_curl_time s; and his
+## body flashes white for release_white_time s.
+func _spin_soul(delta: float) -> void:
+	if _spin_time == INF:
+		return
+	var s: NavSettings = settings
+	_spin_time += delta
+	_soul.set_flash(s.release_white * pow(1.0 - clampf(_spin_time / maxf(s.release_white_time, 0.01), 0.0, 1.0), 2.0))
+	var curl: float = clampf(_spin_time / maxf(s.release_curl_time, 0.01), 0.0, 1.0)
+	_soul.pose_blend = 1.0 - smoothstep(0.1, 1.0, curl)
+	var t: float = _spin_time / maxf(s.release_spin_time, 0.01)
+	if t < 1.0:
+		_soul.rotation += _spin_way * TAU * s.release_spin_turns * (1.0 - pow(1.0 - t, 3.0))
+	if t >= 1.0 and curl >= 1.0 and _spin_time >= s.release_white_time:
+		_spin_time = INF
+		_soul.pose_blend = 0.0
+		_soul.pose_angles.clear()
+		_soul.set_flash(0.0)
+
+
+## Curled up (fetal), added to the rest angles, bone by bone ([constant HumanoidRig.BONES]
+## order; rig space: negative swings a limb forward, positive bends a knee).
+const CURL: Array[float] = [
+	0.0, 0.55, 0.45,  # hip, torso (hunched), head (tucked)
+	-1.3, -1.9, 0.0,  # back arm: forward, elbow folded in
+	-1.0, -2.1, 0.0,  # front arm
+	-1.9, 2.3, 0.0,  # back leg: knee to the chest, heel to the seat
+	-1.6, 2.4, 0.0,  # front leg
+]
+
+
+func _curl_angles() -> PackedFloat32Array:
+	var angles: PackedFloat32Array = _soul.rest_angles()
+	for i: int in mini(angles.size(), CURL.size()):
+		angles[i] += CURL[i]
+	return angles
+
+
+## Where [param body]'s feet are (global): near the bottom of its body, where its legs fade
+## out, turned with it.
+func _feet_of(body: GhostBody) -> Vector2:
+	return body.to_global(Vector2(0.0, lerpf(body.top, body.bottom, 0.86)))
+
+
+## [param body]'s trail (made once per pooled body).
+func _trail_of(body: GhostBody) -> NavTrail:
+	if body.has_meta(&"trail"):
+		return body.get_meta(&"trail") as NavTrail
+	var trail := NavTrail.new()
+	trail.name = "Trail"
+	trail.z_index = -1
+	body.add_child(trail)
+	body.set_meta(&"trail", trail)
+	return trail
 
 
 ## Whether [param at] (global) is on screen, within [param margin] px of its edges.

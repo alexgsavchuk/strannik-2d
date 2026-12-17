@@ -95,9 +95,9 @@ Every shot and hit should feel heavy and consequential.
 
 **Candidate techniques (TBD):** hit-stop (a few frames' freeze on big hits), stronger recoil and weapon kick, enemy stagger animations (flinch is decided, above), gear knocked off by hits, impact sounds layered by surface, screen-edge effects at low health.
 
-## 8. Health & death (carried over)
+## 8. Health & death
 
-The player has health, dies, and respawns. **TBD:** where the player respawns (last shrine, hub, checkpoint) and what dying costs.
+The player has health and dies. **Death leads to Nav** (decided 2026-12-14; replaces respawning at the start point): his soul wakes in Nav, a ghostly version of the world, at the start of the region he died in, and flies back to his body. Reaching it, he gets up where he fell with full health, keeping his level, XP and items. The souls of the enemies he killed since his last crossing hunt him there, grab his feet and drag him down; he breaks free by tapping Space (at most five souls count against him, decided 2026-12-15). Dragged all the way down, he is **lost**: the run ends and a new world starts after "Press any key to start over." Details of the look and feel are in `decisions.md` (2026-12-14 and 2026-12-15) and `docs/tech/nav.md`. **TBD:** whether a lost run should cost less than a full restart once the game has saves and hubs.
 
 ## 9. Enemies
 
@@ -123,7 +123,8 @@ Called "Peasant" in game.
 - **Hostility (placeholder until faction standing is built, see `factions.md`):** about half the groups are hostile and attack the player once he comes near. The others leave him alone until he hits one of them, or any NPC near them; then they, and others nearby, turn hostile. They give up the chase once he gets far enough ahead for a moment (he can outrun them), but stay hostile and take it up again when he comes back near (decided 2026-12-07).
 - **Weapons:** a sword each; a few (about 12%, decided 2026-12-07; was 40%) also carry a shield. They draw them when a fight starts, and drop them when they die.
 - **How they fight:** they walk to the player when he is close and run when he is far; each walks and runs at its own slightly varying pace, and about half walk for a moment before breaking into a run, so a group spreads out (decided 2026-12-07). They keep apart instead of standing on top of each other, and jump walls up to a little over two tiles to keep chasing (decided 2026-12-07). In sword range they kite, stepping back and forth a little (more back the closer he is) to be harder to hit. They mix quick and heavy blows by the situation (heavy ones against a blocking player, quick ones to beat his wind-up). Their quick blows are telegraphed: a short, visible draw-back before the swing (decided 2026-12-07). Shield bearers raise their shields against his swings and often guard between their own blows. When the player breaks their guard with a heavy blow they visibly reel back, and can't block again for about 2 s (decided 2026-12-07). In a group they take turns, and some go round to his other side to flank him.
-- **Their blows** have the same impact effects as the player's and knock him back a bit. The player has no health yet (it doesn't drop).
+- **Gunners** (decided 2026-12-10; changed 2026-12-15): about 35% carry a revolver instead of a sword and shield (was 20%). They keep their distance and shoot short bursts, missing fairly often. Half are hybrids that switch to a sword up close. The ranged-only ones get away before the player reaches them: they turn, lower the gun and run (reloading as they go), then turn and shoot again; given the room, they back off while shooting, hopping onto boxes and ledges behind them. Gunners keep each way of moving for a short random while, so they don't flicker between chasing and kiting.
+- **Their blows** have the same impact effects as the player's and knock him back a bit.
 - **Health bars** (trial, decided 2026-12-07): while an enemy fights the player, its name, health bar and health stay shown above it (otherwise only for a while after a hit); it may be turned off after trying it.
 - **TBD:** how hostile groups are told apart from neutral ones.
 

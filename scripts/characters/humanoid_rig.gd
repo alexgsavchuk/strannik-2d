@@ -775,6 +775,19 @@ func _blend(a: PackedFloat32Array, b: PackedFloat32Array, weight: float) -> Pack
 	return out
 
 
+## Every bone back as set up: its rest angle and its rest place (a ragdoll pulls the
+## joints about), e.g. getting up from the dead. Also drops any held-item arm poses and
+## torso turn (whoever set them sets them again next frame if still holding something).
+func reset_to_rest() -> void:
+	_arm_overrides.clear()
+	torso_offset = 0.0
+	for i: int in _bones.size():
+		if i < _rest.size():
+			_bones[i].rotation = _rest[i]
+		if i < _rest_positions.size():
+			_bones[i].position = _rest_positions[i]
+
+
 func _current_pose() -> PackedFloat32Array:
 	var pose := PackedFloat32Array()
 	pose.resize(POSE_SIZE)

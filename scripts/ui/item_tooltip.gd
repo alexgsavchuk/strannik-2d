@@ -1,7 +1,7 @@
 class_name ItemTooltip
 extends PanelContainer
-## An item's details beside the cursor: name, rarity, type, material, description and
-## worth in gold. Built once by the [GameHud] and refilled for each item. It can also show
+## An item's details beside the cursor: name, rarity, type, material, description, stats
+## (damage, health restored) and worth in gold. Built once by the [GameHud] and refilled for each item. It can also show
 ## a plain title and a dimmer line under it ([method show_text]: the time of day).
 
 ## Rarity line colors, by [enum ItemDefinition.Rarity].
@@ -10,6 +10,9 @@ const RARITY_COLORS: Array[Color] = [Color(0.86, 0.85, 0.82), Color(0.35, 0.85, 
 const NAME_COLOR := Color(0.96, 0.95, 0.92)
 const DIM_COLOR := Color(0.6, 0.59, 0.56)
 const TEXT_COLOR := Color(0.85, 0.84, 0.8)
+## Stat lines: damage warm, health restored green.
+const DAMAGE_COLOR := Color(0.95, 0.78, 0.5)
+const HEAL_COLOR := Color(0.55, 0.9, 0.5)
 const SHADOW := Color(0.0, 0.0, 0.0, 0.8)
 
 ## Width of the text (texture px); the description wraps to it.
@@ -22,6 +25,8 @@ var _rarity: Label
 var _type: Label
 var _material: Label
 var _description: Label
+var _stats: Label
+var _stats_gap: Control
 var _worth: Label
 var _each: Label
 var _count: int = 0
@@ -36,7 +41,7 @@ func setup(scale_factor: float) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.13, 0.13, 0.13, 0.93)
+	style.bg_color = Color(0.02, 0.02, 0.02, 0.9)  # near black, a touch see-through
 	style.border_color = Color(0.32, 0.32, 0.31, 0.95)
 	style.set_border_width_all(maxi(roundi(_scale), 1))
 	style.set_corner_radius_all(roundi(3.0 * _scale))
@@ -58,6 +63,10 @@ func setup(scale_factor: float) -> void:
 	rows.add_child(_gap())
 	rows.add_child(_description)
 	rows.add_child(_gap())
+	_stats = _label(11, false, DAMAGE_COLOR)
+	rows.add_child(_stats)
+	_stats_gap = _gap()
+	rows.add_child(_stats_gap)
 	var worth := HBoxContainer.new()
 	worth.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	worth.add_theme_constant_override(&"separation", roundi(4.0 * _scale))
@@ -92,12 +101,20 @@ func show_item(item: ItemDefinition, count: int = 1) -> void:
 		_material.text = item.get_material_name()
 		_material.visible = item.material != ItemDefinition.ItemMaterial.NONE
 		_description.text = item.description
+		_stats.text = "
+".join(item.get_stat_lines())
+		_stats.add_theme_color_override(&"font_color", HEAL_COLOR if item.heal_amount > 0 else DAMAGE_COLOR)
 		_worth.text = str(item.worth * count)
 		_each.text = "(%d each)" % item.worth
 		_each.visible = count > 1
 		_text_key = ""
 		for part: Control in _item_parts:
-			part.visible = part != _material or item.material != ItemDefinition.ItemMaterial.NONE
+			if part == _material:
+				part.visible = item.material != ItemDefinition.ItemMaterial.NONE
+			elif part == _stats or part == _stats_gap:
+				part.visible = not _stats.text.is_empty()
+			else:
+				part.visible = true
 		reset_size()
 	visible = true
 

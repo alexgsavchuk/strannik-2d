@@ -244,14 +244,22 @@ func _update_highlights() -> void:
 ## Brightens [param item] by [member highlight], or undoes it. Swaying plants keep their
 ## sway phase in self_modulate's red channel, which modulate also scales, so that channel
 ## is divided back to keep the sway steady.
+## Its children that sway with it (a bush's berries) inherit the modulate, so get the same.
 func _set_highlight(item: CanvasItem, on: bool) -> void:
 	item.modulate = highlight if on else Color.WHITE
-	if item.get_meta(&"sway_phase_in_red", false):
+	var swaying: Array[CanvasItem] = [item]
+	for child: Node in item.get_children():
+		if child is CanvasItem and child.get_meta(&"sway_phase_in_red", false):
+			swaying.append(child)
+	for part: CanvasItem in swaying:
+		if not part.get_meta(&"sway_phase_in_red", false):
+			continue
 		if on:
-			item.set_meta(&"phase_red", item.self_modulate.r)
-			item.self_modulate.r = item.self_modulate.r / maxf(highlight.r, 0.001)
-		elif item.has_meta(&"phase_red"):
-			item.self_modulate.r = float(item.get_meta(&"phase_red"))
+			if not part.has_meta(&"phase_red"):
+				part.set_meta(&"phase_red", part.self_modulate.r)
+			part.self_modulate.r = float(part.get_meta(&"phase_red")) / maxf(highlight.r, 0.001)
+		elif part.has_meta(&"phase_red"):
+			part.self_modulate.r = float(part.get_meta(&"phase_red"))
 
 
 func _draw_z(item: CanvasItem) -> int:

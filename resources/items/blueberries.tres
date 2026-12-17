@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="ItemDefinition" load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/items/item_definition.gd" id="1"]
+[ext_resource type="Texture2D" path="res://assets/world/bush_berries/blue_1.png" id="1_1n3px"]
+[ext_resource type="Texture2D" path="res://assets/items/icons/blueberries.png" id="2"]
+[ext_resource type="Texture2D" path="res://assets/world/bush_berries/blue_2.png" id="2_srwp1"]
+[ext_resource type="Texture2D" path="res://assets/items/held/blueberries_held.png" id="3"]
+[ext_resource type="Texture2D" path="res://assets/world/bush_berries/blue_3.png" id="3_tjyyf"]
+[ext_resource type="Texture2D" path="res://assets/world/bush_berries/blue_4.png" id="4_yffs0"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Blueberries"
+type = 17
+show_collected_text = true
+rarity = 0
+material = 0
+subtype = ""
+description = "A handful of forest blueberries. They stain the fingers purple, and the tongue with them."
+worth = 2
+max_stack = 20
+icon = ExtResource("2")
+bag_slots = 0
+heal_amount = 10
+use_cooldown = 4.0
+cooldown_group = &"food"
+held_texture = ExtResource("3")
+held_scale = 1.3
+bush_textures = Array[Texture2D]([ExtResource("1_1n3px"), ExtResource("2_srwp1"), ExtResource("3_tjyyf"), ExtResource("4_yffs0")])

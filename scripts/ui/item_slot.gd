@@ -21,6 +21,12 @@ static var held_item: ItemDefinition
 static var drop_target: ItemSlot
 ## Darkening of an empty slot the held item would be dropped into.
 const DROP_SHADE := Color(0.0, 0.0, 0.0, 0.3)
+## How much of an item's cooldown is left (Callable(item: ItemDefinition) -> float, 1 just
+## used .. 0 ready; set by the HUD). A slot showing an item on cooldown is covered by
+## COOLDOWN_SHADE from that share of the way down to its bottom: the cover's top edge
+## sweeps from the top of the icon to the bottom as the cooldown runs out.
+static var cooldown_of: Callable
+const COOLDOWN_SHADE := Color(0.82, 0.8, 0.76, 0.38)
 
 var kind: Kind = Kind.BACKPACK
 var stack: ItemStack
@@ -43,6 +49,7 @@ var _hovered: bool = false
 var _count: Label
 var _name: Label
 var _type: Label
+var _cooldown: float = 0.0
 
 
 ## [param panel] supplies the text style; [param row] makes it a loot-list row
@@ -100,8 +107,22 @@ func _draw() -> void:
 	var offset := Vector2(0.0, 1.0) * _scale if _row else Vector2.ZERO
 	draw_texture_rect(stack.item.icon, Rect2(offset, Vector2(ICON, ICON) * _scale), false,
 		Color(1.12, 1.12, 1.12) if _hovered and not holding else Color.WHITE)
+	if _cooldown > 0.0:
+		var inset: float = 2.0 * _scale
+		var full := Rect2(offset, Vector2(ICON, ICON) * _scale).grow(-inset)
+		var top: float = full.position.y + full.size.y * (1.0 - _cooldown)
+		draw_rect(Rect2(full.position.x, top, full.size.x, full.end.y - top), COOLDOWN_SHADE)
 	if active:
 		draw_rect(Rect2(offset, Vector2(ICON, ICON) * _scale).grow(-1.5 * _scale), ACTIVE_COLOR, false, 2.0 * _scale)
+
+
+func _process(_delta: float) -> void:
+	var share: float = 0.0
+	if stack != null and stack.item != null and cooldown_of.is_valid():
+		share = float(cooldown_of.call(stack.item))
+	if share != _cooldown:
+		_cooldown = share
+		queue_redraw()
 
 
 ## Whether [param item] could be dropped here.

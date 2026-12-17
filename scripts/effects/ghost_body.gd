@@ -25,9 +25,14 @@ var front_shoulder: float = 0.12
 var back_shoulder: float = -0.06
 var elbow: float = 0.15
 var arm_swing: float = 0.0
-## Reaching: 0 arms at its sides .. 1 both arms straight toward [member reach_point].
+## Reaching: 0 arms at its sides .. 1 both arms straight out toward [member reach_point],
+## each off it by [member reach_offsets] (rad: x front, y back; 0 = right at it).
 var reach: float = 0.0
 var reach_point: Vector2 = Vector2.ZERO
+var reach_offsets: Vector2 = Vector2.ZERO
+## How far (px) its shoulders sit lower down its torso than the rig's (set before
+## [method setup]).
+var shoulder_drop: float = 0.0
 ## Looking: how quickly its head follows (1/s), how much of the look the chest takes, the
 ## most the head turns from the chest (rad).
 var look_sharpness: float = 4.0
@@ -41,6 +46,11 @@ var head_bend: float = 0.0
 var thigh_bend: float = 0.0
 var knee_bend: float = 0.0
 var kick: float = 0.0
+## Front and back limbs apart (rig space, rad): the front thigh, shin and arm turn by
+## these, the back ones the other way (e.g. Nav's souls, so their limbs don't move as one).
+var leg_split: float = 0.0
+var knee_split: float = 0.0
+var arm_split: float = 0.0
 ## The wisp: where it starts (share of the way from head to feet), how long a stretch of
 ## its path it covers (s), its widest (px), its strength (at full ghost strength), how far
 ## it curls (px). wisp_alpha 0: none.
@@ -55,6 +65,11 @@ var wisp_curl: float = 10.0
 ## [method body_parts] lists them; ignored if the count differs).
 var merge: float = 0.0
 var merge_targets: Array[Transform2D] = []
+## Taking another pose by its joints: 0 its own .. 1 each bone at [member pose_angles]
+## (local rotations, one per bone, as [HumanoidRig]'s bones; ignored if the count
+## differs). The joints stay where they are, only the angles blend.
+var pose_blend: float = 0.0
+var pose_angles: PackedFloat32Array = []
 
 ## Its height (local, hip at 0): the top of its head and the bottom of its feet.
 var top: float = 0.0
@@ -226,6 +241,8 @@ func setup(snapshot: Dictionary, tint: Color, rng: RandomNumberGenerator, vary: 
 	for i: int in _bones.size():
 		_bones[i].position = positions[i]
 		_bones[i].scale = scales[i]
+		if shoulder_drop != 0.0 and String(names[i]).begins_with("UpperArm"):
+			_bones[i].position.x -= shoulder_drop  # (the torso bone points up its spine)
 	_rest = snapshot.rest
 	_size = snapshot.size
 	facing = snapshot.facing
@@ -316,6 +333,17 @@ func set_brightness(value: float) -> void:
 	_material.set_shader_parameter(&"brightness", value)
 
 
+## A white flash over its body: 0 none .. 1 solid white (see ghost.gdshader).
+func set_flash(value: float) -> void:
+	_material.set_shader_parameter(&"flash", clampf(value, 0.0, 1.0))
+
+
+## Its joints' rest angles (one per bone, in [constant HumanoidRig.BONES] order), e.g. to
+## build a pose for [member pose_angles] from.
+func rest_angles() -> PackedFloat32Array:
+	return _rest.slice(0, _bones.size())
+
+
 ## A soft glow around its body: [param strength] 0 (none) .. 1, reaching [param radius] px.
 func set_aura(strength: float, radius: float = 12.0, color: Color = Color(0.8, 1.0, 0.95)) -> void:
 	_material.set_shader_parameter(&"aura", strength)
@@ -347,6 +375,12 @@ func update(delta: float, wisp_share: float = 1.0) -> void:
 		_wisp.clear_points()
 
 
+## A bone's place (global; [param bone] one of [constant HumanoidRig.BONES]), as last posed.
+func get_bone_position(bone: StringName) -> Vector2:
+	var i: int = HumanoidRig.BONES.find(bone)
+	return _bones[i].global_position if i >= 0 and i < _bones.size() else global_position
+
+
 ## Its head's place (global).
 func get_head_position() -> Vector2:
 	return to_global(Vector2(0.0, top * 0.85))
@@ -374,11 +408,11 @@ func _pose(delta: float) -> void:
 	var chest_tilt: float = hip.rotation + torso.rotation - _rest[1]
 	head.rotation = _rest[2] + clampf(_look - chest_tilt, -head_max, head_max) + head_bend
 	# Legs: bent as a whole (trailing), kicking, knees flexing.
-	if thigh_bend != 0.0 or kick != 0.0 or knee_bend != 0.0:
+	if thigh_bend != 0.0 or kick != 0.0 or knee_bend != 0.0 or leg_split != 0.0 or knee_split != 0.0:
 		for side: StringName in [&"Front", &"Back"]:
 			var sign: float = 1.0 if side == &"Front" else -1.0
-			_bones[HumanoidRig.BONES.find(StringName("Thigh" + side))].rotation += thigh_bend + kick * sign
-			_bones[HumanoidRig.BONES.find(StringName("Shin" + side))].rotation += knee_bend * (1.0 - 0.5 * sign * kick)
+			_bones[HumanoidRig.BONES.find(StringName("Thigh" + side))].rotation += thigh_bend + kick * sign + leg_split * sign
+			_bones[HumanoidRig.BONES.find(StringName("Shin" + side))].rotation += knee_bend * (1.0 - 0.5 * sign * kick) 				+ knee_split * sign
 	# Arms: at its sides, or reaching (rig space: 0 down, + forward).
 	var torso_world: float = hip.rotation + torso.rotation
 	var arms: Dictionary = {&"Front": front_shoulder, &"Back": back_shoulder}
@@ -386,15 +420,18 @@ func _pose(delta: float) -> void:
 	for side: StringName in arms:
 		var upper: Node2D = _bones[HumanoidRig.BONES.find(StringName("UpperArm" + side))]
 		var forearm: Node2D = _bones[HumanoidRig.BONES.find(StringName("Forearm" + side))]
-		var shoulder: float = float(arms[side]) + arm_swing
+		var shoulder: float = float(arms[side]) + arm_swing + arm_split * (1.0 if side == &"Front" else -1.0)
 		var bend: float = elbow
 		if reach > 0.0:
 			var to_point: Vector2 = to_body.basis_xform(reach_point - upper.global_position)
-			var toward: float = atan2(to_point.x, to_point.y)  # 0 down, + forward
+			var toward: float = atan2(to_point.x, to_point.y) 				+ (reach_offsets.x if side == &"Front" else reach_offsets.y)  # 0 down, + forward
 			shoulder = lerp_angle(shoulder, toward, reach)
 			bend = lerpf(bend, 0.0, reach)
 		upper.rotation = PI * 0.5 - shoulder - torso_world
 		forearm.rotation = -bend
+	if pose_blend > 0.0 and pose_angles.size() == _bones.size():
+		for i: int in _bones.size():
+			_bones[i].rotation = lerp_angle(_bones[i].rotation, pose_angles[i], pose_blend)
 	# The sprites follow their bones (relative to this node).
 	var to_local: Transform2D = global_transform.affine_inverse()
 	var merging: bool = merge > 0.0 and merge_targets.size() == _follow.size()

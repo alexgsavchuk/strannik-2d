@@ -29,7 +29,7 @@ extends HandItem
 @export var heavy_windup_pose: Vector3 = Vector3(2.3, 0.8, -0.5)
 @export var heavy_strike_pose: Vector3 = Vector3(-1.3, 0.15, -1.0)
 @export var heavy_swing_time: float = 0.17
-@export var heavy_recover_time: float = 0.35
+@export var heavy_recover_time: float = 0.2
 
 @export_group("Damage")
 ## The weapon's base damage per hit; swings deal a multiple of it.

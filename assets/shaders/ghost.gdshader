@@ -11,6 +11,8 @@ uniform vec4 tint : source_color = vec4(0.72, 0.86, 1.0, 1.0);
 // How much of the body's own shading shows through the tint (0 flat tint, 1 its shading).
 uniform float shading : hint_range(0.0, 1.0) = 0.55;
 uniform float brightness = 1.25;
+// A white flash (0 none .. 1 solid white, and more opaque), e.g. breaking free in Nav.
+uniform float flash : hint_range(0.0, 1.0) = 0.0;
 uniform float alpha : hint_range(0.0, 1.0) = 0.5;
 // How far (px) the outline wavers: at the top, and at the bottom.
 uniform float waver_top = 2.0;
@@ -70,6 +72,8 @@ void fragment() {
 	float light = dot(c.rgb, vec3(0.3, 0.59, 0.11));
 	vec3 color = tint.rgb * mix(1.0, light * 1.6, shading) * brightness;
 	float a = c.a * (0.8 + 0.4 * streak) * keep * alpha * (1.0 - smoothstep(fade_start, fade_end, down));
+	color = mix(color, vec3(1.0), flash);
+	a = mix(a, c.a * keep * (1.0 - smoothstep(fade_start, fade_end, down)), flash * 0.75);
 	if (aura > 0.0) {
 		// A soft (roughly gaussian) blur of the body's shape: two rings of 12 taps.
 		float glow = 0.0;

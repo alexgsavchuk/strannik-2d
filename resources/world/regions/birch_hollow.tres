@@ -1,8 +1,16 @@
-[gd_resource type="Resource" script_class="WorldRegion" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="WorldRegion" load_steps=8 format=3 uid="uid://bgr74xshnsrta"]
 
-[ext_resource type="Script" path="res://scripts/world/world_region.gd" id="1"]
+[ext_resource type="Script" uid="uid://b6be6jnl54n6" path="res://scripts/world/world_region.gd" id="1"]
+[ext_resource type="Texture2D" uid="uid://cw7vewdu2bvy4" path="res://assets/world/tree_01_birch.png" id="2"]
+[ext_resource type="Texture2D" uid="uid://b48nad0yu8qns" path="res://assets/world/tree_02_birch.png" id="3"]
+[ext_resource type="Texture2D" uid="uid://cu1saj3epj2mc" path="res://assets/world/tree_03_birch.png" id="4"]
+[ext_resource type="Texture2D" uid="uid://o0dtvpqdsaqk" path="res://assets/world/tree_04_birch.png" id="5"]
+[ext_resource type="Texture2D" uid="uid://c1cmtre1s8eag" path="res://assets/world/tree_05_birch.png" id="6"]
+[ext_resource type="Texture2D" uid="uid://b7pgj1gfx80oe" path="res://assets/world/tree_06_birch.png" id="7"]
 
 [resource]
 script = ExtResource("1")
 name = "Birch Hollow"
 area = "Beyond the Woods"
+tree_textures = Array[Texture2D]([ExtResource("2"), ExtResource("3"), ExtResource("4"), ExtResource("5"), ExtResource("6"), ExtResource("7")])
+tree_share = 0.95

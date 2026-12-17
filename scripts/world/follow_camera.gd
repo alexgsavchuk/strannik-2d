@@ -68,6 +68,8 @@ extends Camera2D
 @export var showcase_zoom: float = 0.22
 @export_range(0.0, 1.0) var showcase_pull: float = 0.4
 
+## Set by others each frame (e.g. Nav widening the view with speed): the zoom × this.
+var zoom_scale: float = 1.0
 var _user_zoom: float = 1.0
 var _move_zoom: float = 1.38
 var _zoom_velocity: float = 0.0
@@ -146,8 +148,8 @@ func _update_zoom(delta: float) -> void:
 	var goal: float = _movement_zoom_goal(delta)
 	var smooth_time: float = zoom_in_time if goal > _move_zoom else zoom_out_time
 	_spring_zoom(goal, smooth_time, delta)
-	var level: float = clampf(_user_zoom * _move_zoom * (1.0 + _combat_zoom(delta)) * (1.0 + showcase_zoom * _showcase),
-		min_zoom, max_zoom)
+	var level: float = clampf(_user_zoom * _move_zoom * (1.0 + _combat_zoom(delta)) * (1.0 + showcase_zoom * _showcase)
+		* zoom_scale, min_zoom, max_zoom)
 	zoom = Vector2(level, level)
 
 

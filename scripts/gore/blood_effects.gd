@@ -17,6 +17,7 @@ extends Node2D
 ## Everything is pooled. [method clear] removes it all (a new world).
 
 const DECAL_SHADER: Shader = preload("res://assets/shaders/blood_decal.gdshader")
+const SWAY_DECAL_SHADER: Shader = preload("res://assets/shaders/blood_decal_sway.gdshader")
 
 ## Blood sprites are painted light red; drops and splats are drawn multiplied by this.
 @export var color: Color = Color(0.62, 0.15, 0.15)
@@ -45,18 +46,26 @@ const DECAL_SHADER: Shader = preload("res://assets/shaders/blood_decal.gdshader"
 @export var splat_textures: Array[Texture2D] = []
 ## Size (scale of the 400 px sprite) at strength 0 and 1, opacity, life (s) and growth.
 ## Each splat is turned and flipped at random.
-@export var splat_scale: Vector2 = Vector2(0.22, 0.4)
-@export var splat_alpha: float = 0.65
+@export var splat_scale: Vector2 = Vector2(0.26, 0.46)
+@export var splat_alpha: float = 0.85
 ## It also turns a little (rad/s, either way) as it grows.
 @export var splat_spin: float = 1.2
-@export var splat_life: Vector2 = Vector2(0.14, 0.24)
+@export var splat_life: Vector2 = Vector2(0.18, 0.3)
 @export var splat_growth: float = 1.35
-## Sometimes a blow throws more splats: the chance of a second (and, as often again, a
-## third), each smaller (splat_extra_scale of the first, min/max) and up to
-## splat_extra_offset px from the hit, mostly along the blow.
-@export_range(0.0, 1.0) var splat_extra_chance: float = 0.45
-@export var splat_extra_scale: Vector2 = Vector2(0.55, 0.85)
-@export var splat_extra_offset: float = 26.0
+## The main splat sits splat_offset px (min/max) off the hit in a random direction (not
+## right on the hit spark), at splat_alpha × a random share in splat_alpha_vary.
+@export var splat_offset: Vector2 = Vector2(10.0, 30.0)
+@export var splat_alpha_vary: Vector2 = Vector2(0.7, 1.0)
+## Every blow also throws splat_extra_count more (min at strength 0, max at 1, plus a
+## random one now and then), each smaller (splat_extra_scale of the first, min/max), up to
+## splat_extra_offset px from the hit, within ±splat_extra_spread (rad) of the blow's
+## direction, and fainter at random
+## (splat_extra_alpha × splat_alpha).
+@export var splat_extra_count: Vector2i = Vector2i(1, 3)
+@export var splat_extra_scale: Vector2 = Vector2(0.45, 0.85)
+@export var splat_extra_offset: float = 58.0
+@export var splat_extra_spread: float = 1.9
+@export var splat_extra_alpha: Vector2 = Vector2(0.4, 1.0)
 @export_group("Backdrop splashes")
 ## Chance a drop flies at the scenery behind: if, after backdrop_time (s), it is in front
 ## of a mesa ([method GeneratedWorld.backdrop_depth_at]), it splashes onto its face (a
@@ -67,6 +76,21 @@ const DECAL_SHADER: Shader = preload("res://assets/shaders/blood_decal.gdshader"
 @export var backdrop_scale: Vector2 = Vector2(0.05, 0.15)
 ## Room (px, sideways and up/down) kept from a mesa's cells' edges.
 @export var backdrop_margin: Vector2 = Vector2(8.0, 6.0)
+@export_group("Props")
+## Blood on trees, bushes and crates near a blow (since 2026-12-16): the body blood's
+## blotches (one of prop_textures: patches of blood_overlay.png whose edges fade out, so
+## no stain shows a cut edge; made once, see gore.md), multiplied in and
+## clipped to the prop's sprite like a soak, lasting like one. Each prop whose drawn rect
+## is within prop_reach px of the blow (at the body's depth) has prop_chance of
+## prop_stains (min/max) blotches, at most props_per_blow props per blow, placed around the
+## point of the prop nearest the blow (± prop_scatter px), at scale prop_scale.
+@export var prop_textures: Array[Texture2D] = [preload("res://assets/effects/blood/prop_stain_1.png"), preload("res://assets/effects/blood/prop_stain_2.png"), preload("res://assets/effects/blood/prop_stain_3.png"), preload("res://assets/effects/blood/prop_stain_4.png"), preload("res://assets/effects/blood/prop_stain_5.png"), preload("res://assets/effects/blood/prop_stain_6.png"), preload("res://assets/effects/blood/prop_stain_7.png"), preload("res://assets/effects/blood/prop_stain_8.png")]
+@export var prop_reach: float = 110.0
+@export_range(0.0, 1.0) var prop_chance: float = 0.55
+@export var props_per_blow: int = 2
+@export var prop_stains: Vector2i = Vector2i(1, 2)
+@export var prop_scatter: float = 30.0
+@export var prop_scale: Vector2 = Vector2(0.45, 0.85)
 @export_group("Soaks")
 @export var soak_textures: Array[Texture2D] = []
 ## Chance a landing drop leaves a soak, and at most this many soaks per blow.
@@ -99,6 +123,8 @@ const DECAL_SHADER: Shader = preload("res://assets/shaders/blood_decal.gdshader"
 var _drops: Array[Dictionary] = []  # {sprite, velocity, age, depth, size, alpha, blow, backdrop_at}
 var _splats: Array[Dictionary] = []  # {sprite, age, life, size}
 var _soaks: Array[Dictionary] = []  # {sprite, age, alpha}, oldest first
+## Stains on swaying plants: {sprite, material, plant}; their wind follows the plant's.
+var _sway_stains: Array[Dictionary] = []
 var _blow_soaks: Dictionary = {}  # blow id -> soaks it has left
 var _blow_backdrops: Dictionary = {}  # blow id -> backdrop splashes it has left
 var _blow: int = 0
@@ -114,8 +140,10 @@ func _ready() -> void:
 
 ## Blood from a blow landing at [param at] (world), driven along [param direction], with
 ## [param strength] 0..1, on a body drawn at [param draw_z] that stands at depth
-## [param depth] (its "stand_z": the surfaces its blood can land on).
-func bleed(at: Vector2, direction: Vector2, strength: float, draw_z: int, depth: int) -> void:
+## [param depth] (its "stand_z": the surfaces its blood can land on). [param splats]
+## false: drops only, no splats (blood that isn't an impact, e.g. a beheaded neck's spurts).
+func bleed(at: Vector2, direction: Vector2, strength: float, draw_z: int, depth: int,
+		splats: bool = true) -> void:
 	var s: float = clampf(strength, 0.0, 1.0)
 	var dir: Vector2 = direction.normalized() if direction.length() > 0.01 else Vector2.RIGHT
 	_blow += 1
@@ -130,14 +158,16 @@ func bleed(at: Vector2, direction: Vector2, strength: float, draw_z: int, depth:
 		var velocity: Vector2 = heading * speed - Vector2(0.0, _rng.randf_range(drop_lift.x, drop_lift.y))
 		_spawn_drop(at + Vector2(_rng.randf_range(-6.0, 6.0), _rng.randf_range(-8.0, 8.0)), velocity,
 			draw_z + z_front, depth)
-	_spawn_splat(at, s, draw_z + z_front + 1)
-	var chance: float = splat_extra_chance
-	for i: int in 2:
-		if _rng.randf() >= chance:
-			break
-		chance *= splat_extra_chance
-		var offset: Vector2 = dir.rotated(_rng.randf_range(-1.1, 1.1)) * _rng.randf_range(0.35, 1.0) * splat_extra_offset
-		_spawn_splat(at + offset, s, draw_z + z_front + 1, _rng.randf_range(splat_extra_scale.x, splat_extra_scale.y))
+	_stain_props(at, s, depth)
+	if not splats:
+		return
+	var main_at: Vector2 = at + Vector2.RIGHT.rotated(_rng.randf() * TAU) * _rng.randf_range(splat_offset.x, splat_offset.y)
+	_spawn_splat(main_at, s, draw_z + z_front + 1, 1.0, _rng.randf_range(splat_alpha_vary.x, splat_alpha_vary.y))
+	var extras: int = roundi(lerpf(splat_extra_count.x, splat_extra_count.y, s)) + (1 if _rng.randf() < 0.35 else 0)
+	for i: int in extras:
+		var offset: Vector2 = dir.rotated(_rng.randf_range(-splat_extra_spread, splat_extra_spread)) * _rng.randf_range(0.3, 1.0) * splat_extra_offset
+		_spawn_splat(at + offset, s, draw_z + z_front + 1, _rng.randf_range(splat_extra_scale.x, splat_extra_scale.y),
+			_rng.randf_range(splat_extra_alpha.x, splat_extra_alpha.y))
 
 
 func clear() -> void:
@@ -171,10 +201,10 @@ func _spawn_drop(at: Vector2, velocity: Vector2, z: int, depth: int) -> void:
 	_pose_drop(drop)
 
 
-func _spawn_splat(at: Vector2, strength: float, z: int, size_share: float = 1.0) -> void:
+func _spawn_splat(at: Vector2, strength: float, z: int, size_share: float = 1.0, alpha_share: float = 1.0) -> void:
 	if splat_textures.is_empty():
 		return
-	var splat: Dictionary = _free_item(_splats, 24)
+	var splat: Dictionary = _free_item(_splats, 40)
 	if splat.is_empty():
 		return
 	var sprite: Sprite2D = splat.sprite
@@ -189,6 +219,7 @@ func _spawn_splat(at: Vector2, strength: float, z: int, size_share: float = 1.0)
 	splat.spin = _rng.randf_range(-splat_spin, splat_spin)
 	splat.life = _rng.randf_range(splat_life.x, splat_life.y)
 	splat.size = lerpf(splat_scale.x, splat_scale.y, strength) * _rng.randf_range(0.85, 1.15) * size_share
+	splat.alpha = splat_alpha * alpha_share
 	_pose_splat(splat)
 
 
@@ -303,6 +334,81 @@ func _splash_backdrop(drop: Dictionary, at: Vector2) -> bool:
 	return true
 
 
+## Blood on the trees, bushes and crates near a blow at [param at] (strength [param s]) on
+## a body at depth [param depth]: see the "Props" exports.
+func _stain_props(at: Vector2, s: float, depth: int) -> void:
+	if prop_textures.is_empty() or props_per_blow <= 0:
+		return
+	var stained: int = 0
+	for world: Node in get_tree().get_nodes_in_group(&"generated_world"):
+		for prop: Sprite2D in (world as GeneratedWorld).blood_props_near(at, prop_reach, depth):
+			if stained >= props_per_blow:
+				return
+			if _rng.randf() >= prop_chance * lerpf(0.7, 1.0, s):
+				continue
+			stained += 1
+			var rect: Rect2 = prop.global_transform * prop.get_rect()
+			var near: Vector2 = at.clamp(rect.position, rect.end)
+			for i: int in _rng.randi_range(prop_stains.x, prop_stains.y):
+				var place: Vector2 = near + Vector2(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0)) * prop_scatter
+				var sprite: Sprite2D = _new_stain(prop_textures[_rng.randi() % prop_textures.size()], place, prop)
+				sprite.centered = true
+				sprite.offset = Vector2.ZERO
+				sprite.global_rotation = _rng.randf() * TAU
+				sprite.flip_h = _rng.randf() < 0.5
+				sprite.global_scale = Vector2.ONE * _rng.randf_range(prop_scale.x, prop_scale.y)
+				_sway_with(sprite, prop)
+
+
+## If [param plant] sways (its material has the wind), [param sprite] (a stain on it)
+## sways the same, and is masked by the plant's texture instead of clipped: its own blood_decal_sway material, given its place on the plant and the
+## plant's phase; the wind is copied over each frame (_update_sway_stains).
+func _sway_with(sprite: Sprite2D, plant: Sprite2D) -> void:
+	var plant_material := plant.material as ShaderMaterial
+	if plant_material == null or plant_material.get_shader_parameter(&"wind_force") == null:
+		return
+	var material := ShaderMaterial.new()
+	material.shader = SWAY_DECAL_SHADER
+	for name: StringName in [&"lean_degrees", &"rock_degrees", &"sway_rate", &"wind_force", &"wind_phase"]:
+		var value: Variant = plant_material.get_shader_parameter(name)
+		if value != null:
+			material.set_shader_parameter(name, value)
+	material.set_shader_parameter(&"plant_phase", plant.self_modulate.r * TAU)
+	var to_plant: Transform2D = sprite.transform  # its local space into the plant's
+	material.set_shader_parameter(&"to_plant_x", to_plant.x)
+	material.set_shader_parameter(&"to_plant_y", to_plant.y)
+	material.set_shader_parameter(&"to_plant_origin", to_plant.origin)
+	# Masked by the plant's texture in the shader, not clipped: the clip mask is drawn
+	# without the sway, leaving a still copy of the plant under the rocking one.
+	material.set_shader_parameter(&"plant_texture", plant.texture)
+	var rect: Rect2 = plant.get_rect()
+	material.set_shader_parameter(&"plant_rect", Vector4(rect.position.x, rect.position.y, rect.size.x, rect.size.y))
+	plant.clip_children = CanvasItem.CLIP_CHILDREN_DISABLED
+	sprite.material = material
+	_sway_stains.append({"sprite": sprite, "material": material, "plant": plant})
+
+
+func _update_sway_stains() -> void:
+	for i: int in range(_sway_stains.size() - 1, -1, -1):
+		var stain: Dictionary = _sway_stains[i]
+		var sprite: Sprite2D = stain.sprite
+		var plant: Sprite2D = stain.plant
+		# Gone with its plant, or reused (the pool gave it the plain material back).
+		if not is_instance_valid(sprite) or not is_instance_valid(plant) or sprite.material != stain.material:
+			_sway_stains.remove_at(i)
+			continue
+		if not sprite.visible:
+			continue
+		var source := plant.material as ShaderMaterial
+		var material: ShaderMaterial = stain.material
+		if source == null:
+			continue
+		for name: StringName in [&"wind_force", &"wind_phase"]:
+			var value: Variant = source.get_shader_parameter(name)
+			if value != null:
+				material.set_shader_parameter(name, value)
+
+
 ## What a stain on [param collider] at [param at] lies on: {surface, span} (see
 ## [method GeneratedWorld.stain_surface]), or {} if nothing drawn.
 func _stain_surface(collider: Object, at: Vector2) -> Dictionary:
@@ -342,6 +448,7 @@ func _new_stain(texture: Texture2D, at: Vector2, surface: CanvasItem) -> Sprite2
 	sprite.material = _decal_material
 	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	sprite.texture = texture
+	sprite.region_enabled = false
 	sprite.z_index = 0
 	sprite.z_as_relative = true
 	sprite.global_position = at
@@ -456,6 +563,7 @@ func _process(delta: float) -> void:
 			continue
 		sprite.rotation += float(splat.spin) * delta
 		_pose_splat(splat)
+	_update_sway_stains()
 	_prune_stains()
 	for soak: Dictionary in _soaks:
 		var sprite: Sprite2D = soak.sprite
@@ -486,7 +594,7 @@ func _pose_splat(splat: Dictionary) -> void:
 	var sprite: Sprite2D = splat.sprite
 	var t: float = float(splat.age) / float(splat.life)
 	sprite.scale = Vector2.ONE * float(splat.size) * lerpf(1.0, splat_growth, 1.0 - pow(1.0 - t, 3.0))
-	sprite.modulate = Color(color.r, color.g, color.b, splat_alpha * (1.0 - t * t))
+	sprite.modulate = Color(color.r, color.g, color.b, float(splat.get("alpha", splat_alpha)) * (1.0 - t * t))
 
 
 func _pose_soak(soak: Dictionary) -> void:

@@ -192,6 +192,15 @@ var _gun_want: float = 400.0
 var _aim_left: float = 0.0
 var _burst_left: int = 1
 var _aim_offset: Vector2 = Vector2.ZERO
+## Ranged-only gunner running from him (s left; NpcDefinition.retreat_*), and how long
+## before it may run again.
+var _retreat_left: float = 0.0
+var _retreat_rest: float = 0.0
+var _escaping: bool = false  # (_clear_way: running away gets over what chasing does)
+## Gunner: how it moves now (-1 backing off, 0 holding, 1 closing in, 2 running in) and how
+## long before it may change that (NpcDefinition.gun_mode_hold).
+var _gun_move: int = 0
+var _gun_move_hold: float = 0.0
 ## Gunner: whether it had a clear shot when last on the ground (kept through a jump, so it
 ## doesn't turn back mid-air the moment it glimpses him).
 var _shot_clear: bool = false
@@ -471,6 +480,7 @@ func _decapitate(ragdoll: PhysicsRagdoll, side: float) -> void:
 			def.head_ground_spin_damp, def.head_stop_speed)
 	ragdoll.launch(&"Head", Vector2(side * randf_range(def.head_push.x, def.head_push.y),
 			-randf_range(def.head_lift.x, def.head_lift.y)), randf_range(-def.head_spin, def.head_spin))
+	ragdoll.limit_side_speed(&"Head", def.head_max_side_speed)
 	rig.show_decapitation()
 	decapitated.emit(self)
 
@@ -926,6 +936,10 @@ func _calm() -> void:
 	_draw_delay = 0.0
 	_melee_mode = false
 	_leaping = 0.0
+	_retreat_left = 0.0
+	_retreat_rest = 0.0
+	_gun_move = 0
+	_gun_move_hold = 0.0
 	if _health_bar != null:
 		_health_bar.set_pinned(false)
 	_hold_left = 0.0
@@ -948,9 +962,10 @@ func _fight(delta: float) -> void:
 	var target: Node2D = _target
 	var to: Vector2 = target.global_position - global_position
 	var dist: float = absf(to.x)
-	if dist > def.leash_range or absf(to.y) > def.leash_range * 0.5:
+	var leash: float = def.gun_leash_range if _has_gun else def.leash_range
+	if dist > leash or absf(to.y) > leash * 0.5:
 		_lost_time += delta
-		if _lost_time >= def.give_up_time:
+		if _lost_time >= (def.gun_give_up_time if _has_gun else def.give_up_time):
 			_calm()
 			return
 	else:
@@ -1091,6 +1106,8 @@ func _shoot(delta: float, target: Node2D, to: Vector2, dist: float) -> void:
 	# Ranged only, with him right on top of it: backs off at full pace (an aimed walk is
 	# slow) and keeps firing from the hip.
 	var fleeing: bool = not _hybrid and dist < def.flee_distance and grounded
+	if not _hybrid and _retreat(delta, target, to, dist, grounded):
+		return
 	var aiming: bool = armed and clear and grounded and not fleeing
 	_combat.block_held = aiming
 	_attack_wait -= delta
@@ -1117,19 +1134,43 @@ func _shoot(delta: float, target: Node2D, to: Vector2, dist: float) -> void:
 	var wobble: float = 1.0 + def.pace_wobble * sin(Time.get_ticks_msec() * 0.001 * _pace_rate + _pace_phase)
 	_walk_first = maxf(_walk_first - delta, 0.0)
 	var far: float = _gun_want + 80.0 if clear else def.min_distance * rig.size + 40.0
+	# What it would do now; it changes to that only once it has kept its current way of
+	# moving for a while (gun_mode_hold), so it doesn't flicker between them.
+	var wanted: int = 0
+	if dist > far and (_hybrid or dist > def.retreat_distance):  # (ranged only: never back in close)
+		wanted = 2 if not aiming and _walk_first <= 0.0 and dist > far + def.run_distance * 0.5 else 1
+	elif dist < _gun_want * (0.6 if _hybrid else def.keep_away_share) and grounded:
+		wanted = -1
+	_gun_move_hold = maxf(_gun_move_hold - delta, 0.0)
+	if wanted != _gun_move and _gun_move_hold <= 0.0:
+		if wanted == 0 and not _hybrid and clear and dist < _gun_want and _rng.randf() < def.backstep_chance:
+			wanted = -1  # steps back as it shoots, given the room
+		if wanted != _gun_move:
+			_gun_move = wanted
+			_gun_move_hold = _rng.randf_range(def.gun_mode_hold.x, def.gun_mode_hold.y)
+	if _gun_move == -1 and dist > _gun_want * 1.15:
+		_gun_move = 0  # (backed off far enough: no further)
+	var backing: bool = false
 	if fleeing:
 		move = -float(_dir) * minf(_walk_pace * wobble * 1.15, 1.0)
-	elif dist > far:
-		var running: bool = not aiming and _walk_first <= 0.0 and dist > far + def.run_distance * 0.5
-		move = float(_dir) * minf((_run_pace if running else _walk_pace) * wobble, 1.0)
-		wants_run = running
-	elif dist < _gun_want * 0.6 and grounded:
+		backing = true
+	elif _gun_move >= 1:
+		move = float(_dir) * minf((_run_pace if _gun_move == 2 else _walk_pace) * wobble, 1.0)
+		wants_run = _gun_move == 2
+	elif _gun_move == -1 and grounded:
 		move = -float(_dir) * minf(_walk_pace * wobble, 1.0)  # backs off, still facing him
+		backing = true
 	elif not aiming:
 		var spread: float = _spread_from(target)
 		if spread != 0.0:
 			move = spread * 0.8
+	# Backing off, it hops up on to boxes and ledges behind it as a chaser would.
+	_escaping = backing
 	move_input = _clear_way(move, to.y)
+	_escaping = false
+	# A moment with no shot at him: reloads.
+	if not clear and not _combat.is_aiming():
+		_combat.reload()
 	_stuck = move * float(_dir) > 0.0 and move_input == 0.0
 	_jump_wait -= delta
 	if _stuck and to.y < -40.0 and is_on_floor() and _jump_wait <= 0.0:
@@ -1137,6 +1178,48 @@ func _shoot(delta: float, target: Node2D, to: Vector2, dist: float) -> void:
 		jump_pressed = true
 		_hold_jump = 0.35
 		move_input = float(_dir)
+
+
+## A ranged-only gunner getting away from him (see NpcDefinition.retreat_distance): turns
+## its back and runs while he is near or rushing in, until it is back near the distance it
+## likes (or the way is blocked, or retreat_time runs out); then it turns to shoot again.
+## Returns whether it is running this tick (then [method _shoot] does nothing more).
+func _retreat(delta: float, target: Node2D, to: Vector2, dist: float, grounded: bool) -> bool:
+	var def: NpcDefinition = definition
+	_retreat_rest = maxf(_retreat_rest - delta, 0.0)
+	var closing: float = 0.0  # his speed toward it
+	if target is CharacterBody2D:
+		closing = -(target as CharacterBody2D).velocity.x * signf(to.x)
+	var rushing: bool = closing > def.retreat_closing and dist < def.retreat_distance + def.retreat_lookahead
+	if _retreat_left <= 0.0:
+		if _retreat_rest > 0.0 or not grounded:
+			return false
+		if dist >= def.retreat_distance and not rushing:
+			return false
+		if _gun_move_hold > 0.0 and dist >= def.flee_distance:
+			return false  # (settled on what it is doing: not yet)
+		_retreat_left = _rng.randf_range(def.retreat_time.x, def.retreat_time.y)
+		_aim_left = _rng.randf_range(def.aim_time.x, def.aim_time.y)
+	_retreat_left -= delta
+	var away: float = -float(_dir)
+	_escaping = true
+	move_input = _clear_way(away * minf(_run_pace, 1.0), 0.0)
+	_escaping = false
+	var far_enough: bool = dist > maxf(_gun_want * 0.9, def.retreat_distance) and not rushing
+	if _retreat_left <= 0.0 or far_enough or move_input == 0.0:
+		_retreat_left = 0.0  # far enough, out of time, or cornered: turns to shoot
+		_retreat_rest = _rng.randf_range(def.retreat_rest.x, def.retreat_rest.y)
+		_gun_move = 0  # turns and stands its ground a while
+		_gun_move_hold = _rng.randf_range(def.gun_mode_hold.x, def.gun_mode_hold.y)
+		move_input = 0.0
+		return false
+	_look = global_position + Vector2(away * 400.0, -_eye_height)  # (its back to him)
+	wants_run = true
+	# Running: the gun down at its side (not pointed back at him), reloading if it can.
+	_combat.block_held = false
+	_combat.lower_gun()
+	_combat.reload()
+	return true
 
 
 ## Whether a shot from its gun arm toward [param point] would get there (no terrain in the
@@ -1251,7 +1334,7 @@ func _clear_way(move: float, target_dy: float) -> float:
 	if move == 0.0 or not is_on_floor():
 		return move
 	var way: int = 1 if move > 0.0 else -1
-	var toward: bool = way * _dir > 0
+	var toward: bool = way * _dir > 0 or _escaping
 	if is_on_wall() and get_wall_normal().x * way < 0.0:
 		if _can_clear(way, step_up):
 			jump_pressed = true

@@ -45,6 +45,9 @@ extends Resource
 @export var head_lift: Vector2 = Vector2(420.0, 640.0)
 @export var head_push: Vector2 = Vector2(90.0, 280.0)
 @export var head_spin: float = 9.0
+## The head's sideways speed (px/s) right after the throw is capped at this, whatever the
+## killing blow's knockback: a head is heavy and doesn't sail off.
+@export var head_max_side_speed: float = 200.0
 ## The loose head (PhysicsRagdoll.make_loose): gravity multiplier (heavier), bounce off the
 ## ground (0..1), and damping (1/s) of its slide and spin while on the ground, so it comes
 ## to rest within a second or so instead of rolling away.
@@ -91,8 +94,11 @@ func health_for(body_size: float, roll: float) -> float:
 ## The fight is given up once the player has been farther than this (px) for give_up_time (s):
 ## he can outrun it (it stays hostile, and takes up the fight again once he comes back within
 ## aggro_range). Keep it above aggro_range, so it doesn't turn straight back.
-@export var leash_range: float = 850.0
-@export var give_up_time: float = 1.5
+@export var leash_range: float = 1300.0
+@export var give_up_time: float = 3.0
+## Gunners (hybrids too) pursue further and longer: their own leash_range and give_up_time.
+@export var gun_leash_range: float = 1900.0
+@export var gun_give_up_time: float = 5.0
 ## Distance (px between feet, at size 1) from which it swings. Measured: the test sword
 ## lands on a target up to ~125 px away.
 @export var reach: float = 105.0
@@ -189,6 +195,26 @@ func health_for(body_size: float, roll: float) -> float:
 ## Ranged-only gunners: within this distance (px) they back off at full pace (an aimed walk
 ## is slow), firing from the hip as they go.
 @export var flee_distance: float = 170.0
+## Ranged-only gunners also get away before he is on them: when he comes within
+## retreat_distance (px), or closes in faster than retreat_closing (px/s) within
+## retreat_distance + retreat_lookahead, they turn their back and run (retreat_time s,
+## random range) until they are back near the distance they like, then turn and shoot.
+## Not again for retreat_rest s (then, cornered, they back off firing from the hip).
+@export var retreat_distance: float = 300.0
+@export var retreat_closing: float = 140.0
+@export var retreat_lookahead: float = 220.0
+@export var retreat_time: Vector2 = Vector2(1.2, 2.4)
+@export var retreat_rest: Vector2 = Vector2(1.2, 2.4)
+## Gunners keep each way of moving (closing in, running in, holding, backing off) for
+## gun_mode_hold s (random range) before changing it, so they don't flicker between them;
+## a ranged-only one also waits it out before turning to run (unless he is within
+## flee_distance). Holding with a clear shot inside the distance it likes, a ranged-only
+## one backs off as it shoots with backstep_chance at each change.
+@export var gun_mode_hold: Vector2 = Vector2(0.7, 1.6)
+@export_range(0.0, 1.0) var backstep_chance: float = 0.4
+## Ranged-only gunners back off (still facing him) inside this share of the distance they
+## like (hybrids: 0.6).
+@export_range(0.0, 1.0) var keep_away_share: float = 0.85
 
 @export_group("Groups")
 ## Members per group, inclusive.

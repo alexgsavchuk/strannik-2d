@@ -12,9 +12,11 @@ extends Node2D
 ## Canvas layer drawn on: over the overlays (film grain is 5), under the HUD and tooltip.
 @export var ui_layer: int = 6
 ## Bar size (px, before the character's size) and the gap above the head.
-@export var bar_size: Vector2 = Vector2(58.0, 7.0)
+@export var bar_size: Vector2 = Vector2(62.0, 7.0)
+## Its corners' radius (px): the back's, and the fill's at the bar's ends.
+@export var corner_radius: float = 3.0
 @export var fill_color: Color = Color(0.78, 0.1, 0.08)
-@export var chip_color: Color = Color(1.0, 0.86, 0.72)
+@export var chip_color: Color = Color(1.0, 0.67, 0.63)
 @export var back_color: Color = Color(0.05, 0.03, 0.03, 0.7)
 ## Seconds shown after the last change, and the fade's length.
 @export var show_time: float = 4.0
@@ -115,16 +117,41 @@ func _process(delta: float) -> void:
 	_canvas.queue_redraw()
 
 
+## [param rect] filled with [param color], its left and/or right corners rounded by
+## [param radius] (squared where the bar is cut).
+func _rounded(rect: Rect2, color: Color, left: bool, right: bool, radius: float) -> void:
+	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	var r: int = roundi(minf(radius, minf(rect.size.x, rect.size.y) * 0.5))
+	if r <= 0 or not (left or right):
+		_canvas.draw_rect(rect, color)
+		return
+	var box := StyleBoxFlat.new()
+	box.bg_color = color
+	box.anti_aliasing = true
+	box.corner_radius_top_left = r if left else 0
+	box.corner_radius_bottom_left = r if left else 0
+	box.corner_radius_top_right = r if right else 0
+	box.corner_radius_bottom_right = r if right else 0
+	box.corner_detail = 6
+	_canvas.draw_style_box(box, rect)
+
+
 func _on_canvas_draw() -> void:
 	var rect := Rect2(-bar_size * 0.5, bar_size)
-	_canvas.draw_rect(rect.grow(1.5), back_color)
+	_rounded(rect.grow(1.5), back_color, true, true, corner_radius + 1.5)
 	if _chip > _share:
-		_canvas.draw_rect(Rect2(rect.position + Vector2(rect.size.x * _share, 0.0),
-			Vector2(rect.size.x * (_chip - _share), rect.size.y)), chip_color)
+		var chip := Rect2(rect.position + Vector2(rect.size.x * _share, 0.0), Vector2(rect.size.x * (_chip - _share), rect.size.y))
+		var to_end: bool = _chip >= 0.999
+		_rounded(chip, chip_color, _share <= 0.0, to_end, corner_radius)
+		# The same lighter top edge as the fill, nearly white
+		_rounded(Rect2(chip.position, Vector2(chip.size.x, 2.0)), chip_color.lightened(0.6), _share <= 0.0, to_end, 1.0)
 	if _share > 0.0:
-		_canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x * _share, rect.size.y)), fill_color)
+		var fill := Rect2(rect.position, Vector2(rect.size.x * _share, rect.size.y))
+		var full: bool = _share >= 0.999
+		_rounded(fill, fill_color, true, full, corner_radius)
 		# A lighter top edge, so the fill reads as a bar, not a flat line.
-		_canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x * _share, 2.0)), fill_color.lightened(0.3))
+		_rounded(Rect2(fill.position, Vector2(fill.size.x, 2.0)), fill_color.lightened(0.3), true, full, 1.0)
 	if not title.is_empty():
 		_draw_text(title, Vector2(0.0, rect.position.y - 5.0), title_size, title_color)
 	var numbers: String = "%d/%d" % [ceili(_health), roundi(_max_health)]

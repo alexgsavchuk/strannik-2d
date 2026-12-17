@@ -8,17 +8,22 @@ class_name InputDefaults
 const KEYS := {
 	&"move_left": [KEY_A, KEY_LEFT],
 	&"move_right": [KEY_D, KEY_RIGHT],
-	&"jump": [KEY_SPACE, KEY_W, KEY_UP],
+	&"jump": [KEY_SPACE, KEY_W],
 	&"run": [KEY_SHIFT],
-	&"crouch": [KEY_S, KEY_DOWN],
-	&"stomp": [KEY_S, KEY_DOWN],  # in the air (on the ground the same keys crouch)
+	&"crouch": [KEY_S],
+	&"stomp": [KEY_S],  # in the air (on the ground the same keys crouch)
 	# Flying (the soul in Nav): up and down; left and right are move_left / move_right.
-	&"fly_up": [KEY_W, KEY_UP, KEY_SPACE],
-	&"fly_down": [KEY_S, KEY_DOWN],
+	&"fly_up": [KEY_W],
+	&"fly_down": [KEY_S],
+	# Nav: held by the dead, struggling free (hammered).
+	&"nav_struggle": [KEY_SPACE],
 	&"debug_new_world": [KEY_N],
 	&"debug_rain": [KEY_T],
 	&"reload": [KEY_R],
 	&"debug_level_up": [KEY_L],
+	# Testing: game speed up / down (DebugGameSpeed); the arrows are free of jump / crouch.
+	&"debug_speed_up": [KEY_UP],
+	&"debug_speed_down": [KEY_DOWN],
 	&"toggle_hud": [KEY_ESCAPE],
 	&"toggle_equipment": [KEY_E],
 	&"toggle_backpack": [KEY_B],

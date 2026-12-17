@@ -1,4 +1,4 @@
-[gd_scene load_steps=121 format=3 uid="uid://bk2fibxthpsyn"]
+[gd_scene load_steps=125 format=3 uid="uid://bk2fibxthpsyn"]
 
 [ext_resource type="Script" uid="uid://dyadl6v5phfn3" path="res://scripts/world/worldgen_test.gd" id="1"]
 [ext_resource type="PackedScene" path="res://scenes/world/generated_world.tscn" id="2"]
@@ -88,7 +88,7 @@
 [ext_resource type="AudioStream" uid="uid://bmpfb3gef3o0h" path="res://assets/audio/voice/grunt_8.wav" id="g8"]
 [ext_resource type="AudioStream" uid="uid://dja1niuamevvo" path="res://assets/audio/voice/grunt_9.wav" id="g9"]
 [ext_resource type="Script" uid="uid://cnceia4tuh2gy" path="res://scripts/effects/impact_effects.gd" id="i1"]
-[ext_resource type="Texture2D" uid="uid://dug4odnxlfmp7" path="res://assets/effects/bullet_impact.png" id="i2"]
+[ext_resource type="Texture2D" uid="uid://bj1ihm7b08rxd" path="res://assets/effects/hit_spark.png" id="i2"]
 [ext_resource type="Texture2D" uid="uid://c7rcrf6poqabm" path="res://assets/effects/impact_streak.png" id="i3"]
 [ext_resource type="Texture2D" uid="uid://bikjet7yes8g2" path="res://assets/effects/particle_spark_small.png" id="i4"]
 [ext_resource type="Script" uid="uid://dyvpnovmr3y3q" path="res://scripts/combat/kill_cam.gd" id="kc1"]
@@ -108,6 +108,10 @@
 [ext_resource type="AudioStream" uid="uid://u4fwkwin4otc" path="res://assets/audio/ambience/crickets.wav" id="scr"]
 [ext_resource type="AudioStream" uid="uid://dvhcs7uotqp2q" path="res://assets/audio/footsteps/ground_impact.wav" id="sgi"]
 [ext_resource type="AudioStream" uid="uid://3aibsbfx0vlg" path="res://assets/audio/player/jump.wav" id="sj"]
+[ext_resource type="Texture2D" uid="uid://dw1ga6x44esvq" path="res://assets/effects/spit/drop_1.png" id="sp1"]
+[ext_resource type="Texture2D" uid="uid://cgwxim7gohvh" path="res://assets/effects/spit/drop_2.png" id="sp2"]
+[ext_resource type="Texture2D" uid="uid://duajrhxc7nf7q" path="res://assets/effects/spit/drop_3.png" id="sp3"]
+[ext_resource type="Texture2D" uid="uid://dcy7east0uo5i" path="res://assets/effects/spit/drop_4.png" id="sp4"]
 [ext_resource type="Script" uid="uid://c63jpqbbhgabe" path="res://scripts/world/rain.gd" id="srain"]
 [ext_resource type="Script" uid="uid://b2dngfasigoma" path="res://scripts/world/weather.gd" id="sweather"]
 [ext_resource type="Script" path="res://scripts/audio/weather_audio.gd" id="swxaudio"]
@@ -185,6 +189,7 @@ script = ExtResource("i1")
 flash_texture = ExtResource("i2")
 streak_texture = ExtResource("i3")
 dot_texture = ExtResource("i4")
+spit_textures = Array[Texture2D]([ExtResource("sp1"), ExtResource("sp2"), ExtResource("sp3"), ExtResource("sp4")])
 
 [node name="Droppings" type="Node2D" parent="." node_paths=PackedStringArray("steam")]
 script = ExtResource("n5")

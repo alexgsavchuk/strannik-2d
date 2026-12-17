@@ -37,6 +37,23 @@ const GROUND_Z: int = -200
 ## How far each mesa tier fades into the sky, nearest first.
 @export var mesa_haze: Array[float] = [0.06, 0.13]
 
+@export_group("Forage")
+## What bushes can bear (each item's bush_textures are drawn on the bush). A bush has
+## some with forage_chance (one item, forage_count of it); one without says "(Empty)"
+## from the start. Rolled from the world seed and where it stands, so a segment built
+## again grows the same.
+@export var bush_forage: Array[ItemDefinition] = []
+@export_range(0.0, 1.0) var forage_chance: float = 0.45
+@export var forage_count: Vector2i = Vector2i(1, 3)
+## The berries' size as a share of the bush's (random in this range; the tighter of width
+## and height, so they stay inside it).
+@export var forage_width: Vector2 = Vector2(0.68, 0.8)
+## Where their centre is, as a share of the bush's visible height up from its visible
+## base (its base is sunk BUSH_SINK into the ground). Their top stays at least
+## forage_top_margin of the bush's height below its top (its top is rounded).
+@export var forage_height: float = 0.45
+@export var forage_top_margin: float = 0.12
+
 @export_group("Crates")
 ## Each crate's size and lightness, random in these ranges (min, max). Size scales the
 ## crate around its base, collision included; stacks sit on the crate below.
@@ -46,6 +63,13 @@ const GROUND_Z: int = -200
 ## the wall: a gap narrower than a character wedges him between the crate's corner and
 ## the wall.
 @export var crate_wall_snap: float = 44.0
+## Crates side by side (neighbouring columns, overlapping in height) with a gap between
+## them wider than crate_gap_ignore but narrower than crate_min_gap (px) are slid together
+## until they touch: a character's rounded feet (32 px wide) can catch on both corners of
+## such a gap (PlayerController.wedge_time). The natural gap between columns is under 10
+## px; wider ones come from a crate pushed against a wall (crate_wall_snap).
+@export var crate_min_gap: float = 34.0
+@export var crate_gap_ignore: float = 10.0
 
 var layout: WorldLayout
 ## Set before adding to the tree: reuse this world's per-tier hazed materials instead of
@@ -55,6 +79,11 @@ var share_materials_from: GeneratedWorld = null
 ## Per mesa tier: copies of the plant and tile materials with that tier's haze.
 var _bush_materials: Array[ShaderMaterial] = []
 var _tree_materials: Array[ShaderMaterial] = []
+## Set before building: which tree grows where (e.g. a region's own), as
+## func(global_x: float, variant_roll: float, rolls: Vector2) -> Texture2D; null (or no
+## picker) means one of [member tree_textures]. [param rolls] are two seeded rolls (0..1)
+## of the tree's own. [method refresh_trees] asks again for the trees already built.
+var tree_picker: Callable
 var _tile_materials: Array[ShaderMaterial] = []
 
 @onready var _ground: TileMapLayer = $Ground
@@ -211,7 +240,7 @@ func _build_steps() -> Array[Callable]:
 	steps.append(_build_crates)
 	steps.append(func() -> void:
 		_build_plants(layout.bushes, bush_textures, bush_material, _bush_materials, BUSH_SINK, _ground_bushes, _mesa_bushes, "Bush")
-		_build_plants(layout.trees, tree_textures, tree_material, _tree_materials, TREE_SINK, _ground_trees, _mesa_trees, ""))
+		_build_plants(layout.trees, tree_textures, tree_material, _tree_materials, TREE_SINK, _ground_trees, _mesa_trees, "", true))
 	return steps
 
 
@@ -246,6 +275,46 @@ func stain_surface(collider: Object, point: Vector2) -> CanvasItem:
 	if node != null and _crates.is_ancestor_of(node):
 		return node.get_node_or_null(^"Sprite") as CanvasItem
 	return null
+
+
+## Trees, bushes and crates (their sprites) at draw depth [param depth] (a "stand_z": 0 the
+## ground, else a mesa tier's) whose drawn rect comes within [param reach] px of
+## [param point] (global), nearest first: what blood spilled there can stain.
+func blood_props_near(point: Vector2, reach: float, depth: int) -> Array[Sprite2D]:
+	var holders: Array[Node2D] = []
+	var crates: bool = depth == 0
+	if crates:
+		holders = [_ground_trees, _ground_bushes]
+	else:
+		var tiers: Array[int] = [NEAR_MESA_Z, FAR_MESA_Z]
+		var tier: int = tiers.find(depth)
+		if tier < 0:
+			return []
+		holders = [_mesa_trees[tier], _mesa_bushes[tier]]
+	var sprites: Array[Sprite2D] = []
+	for holder: Node2D in holders:
+		for child: Node in holder.get_children():
+			if child is Sprite2D:
+				sprites.append(child)
+	if crates:
+		for crate: Node in _crates.get_children():
+			var sprite: Sprite2D = crate.get_node_or_null(^"Sprite") as Sprite2D
+			if sprite != null:
+				sprites.append(sprite)
+	var found: Array[Sprite2D] = []
+	var distances: Array[float] = []
+	for sprite: Sprite2D in sprites:
+		if sprite.is_queued_for_deletion() or sprite.texture == null:
+			continue
+		var rect: Rect2 = sprite.global_transform * sprite.get_rect()
+		var nearest: Vector2 = point.clamp(rect.position, rect.end)
+		var distance: float = nearest.distance_to(point)
+		if distance > reach:
+			continue
+		var at: int = distances.bsearch(distance)
+		distances.insert(at, distance)
+		found.insert(at, sprite)
+	return found
 
 
 ## The tiles of the nearest mesa drawn at [param point] (global; see backdrop_depth_at),
@@ -454,6 +523,7 @@ func _build_crates() -> void:
 	var tile: Vector2 = _ground.tile_set.tile_size
 	var rng := RandomNumberGenerator.new()
 	rng.seed = layout.world_seed * 131 + 3
+	var built: Array[Dictionary] = []  # {crate, column, half (half its width), half_height, snapped}
 	var columns: Dictionary = {}  # column -> rows
 	for cell: Vector2i in layout.crates:
 		if not columns.has(cell.x):
@@ -478,9 +548,41 @@ func _build_crates() -> void:
 			var shape: RectangleShape2D = shape_node.shape.duplicate()
 			shape.size *= size
 			shape_node.shape = shape
-			crate.position.x += _wall_snap(crate.position, shape.size)
+			var snap: float = _wall_snap(crate.position, shape.size)
+			crate.position.x += snap
 			_crates.add_child(crate)
+			built.append({"crate": crate, "column": column, "half": shape.size.x * 0.5,
+				"half_height": shape.size.y * 0.5, "snapped": snap != 0.0})
 			base -= tile.y * size
+	_close_crate_gaps(built)
+
+
+## Slides crates in neighbouring columns together where the gap between them is between
+## crate_gap_ignore and crate_min_gap (see there): the one not pushed against a wall moves
+## (the right one if both or neither were), toward the other until they touch. A few passes,
+## so a crate moved can pull its own neighbour along.
+func _close_crate_gaps(built: Array[Dictionary]) -> void:
+	for _pass: int in 4:
+		var moved: bool = false
+		for a: Dictionary in built:
+			for b: Dictionary in built:
+				if int(b.column) != int(a.column) + 1:
+					continue
+				var left: Node2D = a.crate
+				var right: Node2D = b.crate
+				var overlap: float = minf(left.position.y + float(a.half_height), right.position.y + float(b.half_height)) 					- maxf(left.position.y - float(a.half_height), right.position.y - float(b.half_height))
+				if overlap < 8.0:
+					continue
+				var gap: float = (right.position.x - float(b.half)) - (left.position.x + float(a.half))
+				if gap <= crate_gap_ignore or gap >= crate_min_gap:
+					continue
+				if bool(b.snapped) and not bool(a.snapped):
+					left.position.x += gap
+				else:
+					right.position.x -= gap
+				moved = true
+		if not moved:
+			return
 
 
 ## How far (px, signed) to move a crate at [param center] with collision [param size] so a
@@ -530,7 +632,7 @@ static func _polygon_gap(points: PackedVector2Array, from: Vector2, to: Vector2,
 
 func _build_plants(plants: Array[WorldLayout.Plant], textures: Array[Texture2D], ground_material: ShaderMaterial,
 		mesa_materials: Array[ShaderMaterial], sink: float, ground_holder: Node2D, mesa_holders: Array[Node2D],
-		interact_name: String) -> void:
+		interact_name: String, trees: bool = false) -> void:
 	if textures.is_empty():
 		return
 	var tile: Vector2 = _ground.tile_set.tile_size
@@ -538,10 +640,17 @@ func _build_plants(plants: Array[WorldLayout.Plant], textures: Array[Texture2D],
 		var index: int = mini(int(plant.variant_roll * textures.size()), textures.size() - 1)
 		var node := Sprite2D.new()
 		node.texture = textures[index]
-		var size: Vector2 = node.texture.get_size()
+		if trees:
+			# Two rolls of its own (seeded by where it stands) for the picker.
+			var rng := RandomNumberGenerator.new()
+			rng.seed = hash([layout.world_seed, roundi(plant.column * 100.0), plant.row, plant.tier, "tree"])
+			node.set_meta(&"tree_rolls", Vector3(plant.variant_roll, rng.randf(), rng.randf()))
+			node.set_meta(&"tree_x", plant.column * tile.x)
+			node.set_meta(&"tree_tier", plant.tier)  # -1: on the ground
+			node.add_to_group(&"trees")  # (FallingLeaves)
+			node.texture = _picked_tree(node)
 		# Base at the origin, which is what the sway shader rocks around.
 		node.centered = false
-		node.offset = Vector2(-size.x * 0.5, -size.y)
 		node.material = ground_material if plant.tier < 0 else mesa_materials[plant.tier]
 		node.scale = Vector2.ONE * plant.scale
 		node.position = Vector2(plant.column * tile.x,
@@ -549,8 +658,7 @@ func _build_plants(plants: Array[WorldLayout.Plant], textures: Array[Texture2D],
 		node.self_modulate = sway_phase_color(node.position, node.material as ShaderMaterial)
 		# Its red channel is the sway phase, not a color (see InteractionHover's highlight).
 		node.set_meta(&"sway_phase_in_red", true)
-		RenderingServer.canvas_item_set_custom_rect(node.get_canvas_item(), true,
-			Rect2(-size.x * 0.5, -size.y, size.x, size.y).grow_individual(SWAY_MARGIN, 0.0, SWAY_MARGIN, 0.0))
+		_fit_plant(node)
 		var holder: Node2D = ground_holder if plant.tier < 0 else mesa_holders[plant.tier]
 		holder.add_child(node)
 		if not interact_name.is_empty():
@@ -558,3 +666,81 @@ func _build_plants(plants: Array[WorldLayout.Plant], textures: Array[Texture2D],
 			node.set_meta(&"interact_name", interact_name)
 			node.set_meta(&"interact_action", "Click to forage")
 			node.add_to_group(&"interactable")
+			_grow_forage(node, plant)
+
+
+## Places [param node]'s picture with its base at the origin (what the sway shader rocks
+## around) and gives it room to sway (its drawn rect).
+func _fit_plant(node: Sprite2D) -> void:
+	var size: Vector2 = node.texture.get_size()
+	node.offset = Vector2(-size.x * 0.5, -size.y)
+	RenderingServer.canvas_item_set_custom_rect(node.get_canvas_item(), true,
+		Rect2(-size.x * 0.5, -size.y, size.x, size.y).grow_individual(SWAY_MARGIN, 0.0, SWAY_MARGIN, 0.0))
+
+
+## The picture for the tree [param node] (its "tree_rolls" and "tree_x" metadata): what
+## [member tree_picker] says, else one of [member tree_textures] by its variant roll.
+func _picked_tree(node: Sprite2D) -> Texture2D:
+	var rolls: Vector3 = node.get_meta(&"tree_rolls")
+	if tree_picker.is_valid():
+		var picked: Variant = tree_picker.call(global_position.x + float(node.get_meta(&"tree_x")), rolls.x, Vector2(rolls.y, rolls.z))
+		if picked is Texture2D:
+			return picked
+	return tree_textures[mini(int(rolls.x * tree_textures.size()), tree_textures.size() - 1)]
+
+
+## Asks [member tree_picker] again for every tree already built (e.g. once the regions
+## are known: the first segment is built before the spawn point is).
+func refresh_trees() -> void:
+	var holders: Array[Node2D] = [_ground_trees]
+	holders.append_array(_mesa_trees)
+	for holder: Node2D in holders:
+		for child: Node in holder.get_children():
+			var node := child as Sprite2D
+			if node != null and node.has_meta(&"tree_rolls"):
+				var texture: Texture2D = _picked_tree(node)
+				if texture != node.texture:
+					node.texture = texture
+					_fit_plant(node)
+
+
+## Rolls what [param bush] bears (see [member bush_forage]): its "forage_item" and
+## "forage_count" metadata (count 0: none, and its note says "Empty"), and the berries
+## drawn on it, a child "Forage" (its "forage_sprite" metadata). The child sways with the
+## bush: no position or rotation of its own (the sway shader turns it around the bush's
+## base, which is its origin too), the bush's material and sway phase.
+func _grow_forage(bush: Sprite2D, plant: WorldLayout.Plant) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([layout.world_seed, roundi(plant.column * 100.0), plant.row, plant.tier])
+	var item: ItemDefinition = null
+	if not bush_forage.is_empty() and rng.randf() < forage_chance:
+		item = bush_forage[rng.randi_range(0, bush_forage.size() - 1)]
+	var count: int = rng.randi_range(forage_count.x, forage_count.y) if item != null else 0
+	bush.set_meta(&"forage_item", item)
+	bush.set_meta(&"forage_count", count)
+	if count <= 0:
+		bush.set_meta(&"interact_note", "Empty")
+		return
+	if item.bush_textures.is_empty():
+		return
+	var berries := Sprite2D.new()
+	berries.name = "Forage"
+	berries.texture = item.bush_textures[rng.randi_range(0, item.bush_textures.size() - 1)]
+	berries.use_parent_material = true
+	berries.self_modulate = bush.self_modulate  # the sway phase
+	berries.set_meta(&"sway_phase_in_red", true)
+	berries.flip_h = rng.randf() < 0.5
+	var bush_size: Vector2 = bush.texture.get_size()
+	var size: Vector2 = berries.texture.get_size()
+	var share: float = rng.randf_range(forage_width.x, forage_width.y)
+	var fit: float = minf(bush_size.x * share / size.x, bush_size.y * share / size.y)
+	berries.scale = Vector2.ONE * fit
+	berries.centered = false
+	# On the bush's middle (in the bush's space, base at 0), barely off it.
+	var visible_height: float = bush_size.y - BUSH_SINK
+	var middle_y: float = -(BUSH_SINK + visible_height * forage_height) + bush_size.y * rng.randf_range(0.0, 0.03)
+	var highest: float = -bush_size.y * (1.0 - forage_top_margin) + size.y * fit * 0.5
+	var middle := Vector2(bush_size.x * rng.randf_range(-0.03, 0.03), maxf(middle_y, highest))
+	berries.offset = middle / fit - size * 0.5
+	bush.add_child(berries)
+	bush.set_meta(&"forage_sprite", berries)

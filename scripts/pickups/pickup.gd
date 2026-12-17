@@ -17,6 +17,11 @@ var needs_ground_check: bool = false
 ## manager resets it to 0.
 var landed_speed: float = 0.0
 
+## The twinkle and the rising dots are drawn this far above the pickup, so they show over
+## the dirt kicked up around it (GroundDebris and DustPuffs draw at most 176 over their
+## depth), like the collect burst (PickupManager.effect_z_above 200).
+const SPARKLE_Z: int = 200
+
 var _rng := RandomNumberGenerator.new()
 var _body: Node2D  # Everything that hops.
 var _sprite: AnimatedSprite2D
@@ -71,6 +76,7 @@ func _init() -> void:
 	_sprite.add_child(_band)
 	_twinkle = Sprite2D.new()
 	_twinkle.visible = false
+	_twinkle.z_index = SPARKLE_Z
 	_body.add_child(_twinkle)
 	_light = PointLight2D.new()
 	_light.texture = gaussian_texture()
@@ -187,6 +193,20 @@ func drop_to(ground_y: float) -> void:
 	global_position.y += drop
 	_height += drop
 	_rise_speed = minf(_rise_speed, 0.0)
+	_pose()
+
+
+## Moves its rest point up to [param ground_y] (world): it was inside the ground (popped
+## from a body whose hip leaned over a step, or drifted into a rise). What is drawn stays
+## put while it is still above the new ground; otherwise it comes up with it.
+func raise_to(ground_y: float) -> void:
+	var rise: float = get_rest_point().y - ground_y
+	if rise <= 0.0:
+		return
+	global_position.y -= rise
+	_height = maxf(_height - rise, 0.0)
+	if _height <= 0.0:
+		_rise_speed = maxf(_rise_speed, 0.0)
 	_pose()
 
 
@@ -347,7 +367,7 @@ func _setup_dots() -> void:
 		fade.offsets = PackedFloat32Array([0.0, 0.25, 0.6, 1.0])
 		fade.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, 1), Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
 		_dots.color_ramp = fade
-		_dots.z_index = 1
+		_dots.z_index = SPARKLE_Z
 		_body.add_child(_dots)
 	_dots.amount = definition.rise_dots
 	_dots.lifetime = definition.rise_dot_life

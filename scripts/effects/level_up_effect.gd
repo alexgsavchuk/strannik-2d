@@ -28,6 +28,16 @@ extends Node2D
 @export var aura_color: Color = Color(1.0, 0.78, 0.32)
 @export var aura_times: Vector3 = Vector3(0.25, 1.6, 1.0)
 
+@export_group("Rays")
+## Gold sun rays turning behind him (Nav's release rays' texture, NavRealm.rays_texture):
+## two layers turning opposite ways, out to rays_radius px, swelling and fading over
+## rays_times (in, hold, out s), turning at rays_turn rad/s, slowing as they fade.
+@export var rays_color: Color = Color(1.0, 0.8, 0.35)
+@export var rays_radius: float = 380.0
+@export_range(0.0, 1.0) var rays_alpha: float = 0.32
+@export var rays_times: Vector3 = Vector3(0.15, 0.5, 1.1)
+@export var rays_turn: float = 0.9
+
 @export_group("Dots")
 ## Diameter (px) of the dots at scale 1, their size range and colour.
 @export var dot_size: int = 8
@@ -45,6 +55,7 @@ var _tint: ColorRect
 var _aura: ColorRect
 var _aura_material: ShaderMaterial
 var _rise: CPUParticles2D
+var _rays: Array[Sprite2D] = []
 var _age: float = INF
 var _length: float = 0.0
 
@@ -70,6 +81,17 @@ func _ready() -> void:
 	_aura.z_index = -2  # just behind the body (this node draws just in front of it)
 	_aura.visible = false
 	add_child(_aura)
+	var add := CanvasItemMaterial.new()
+	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	for wide: bool in ([false, true] if rays_alpha > 0.0 else []):
+		var rays := Sprite2D.new()
+		rays.texture = NavRealm.rays_texture(wide)
+		rays.material = add
+		rays.position = Vector2(0.0, -body_middle)
+		rays.z_index = -3  # behind the aura and the body
+		rays.visible = false
+		add_child(rays)
+		_rays.append(rays)
 	_rise = CPUParticles2D.new()
 	_rise.emitting = false
 	_rise.amount = rise_count
@@ -103,8 +125,8 @@ func _ready() -> void:
 	_tint.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_tint.visible = false
 	layer.add_child(_tint)
-	_length = maxf(maxf(light_times.x + light_times.y + light_times.z, rise_time + _rise.lifetime),
-		aura_times.x + aura_times.y + aura_times.z)
+	_length = maxf(maxf(maxf(light_times.x + light_times.y + light_times.z, rise_time + _rise.lifetime),
+		aura_times.x + aura_times.y + aura_times.z), rays_times.x + rays_times.y + rays_times.z)
 	set_process(false)
 
 
@@ -135,6 +157,9 @@ func play(character: Node2D) -> void:
 	_rise.emitting = true
 	_light.enabled = true
 	_aura.visible = true
+	for rays: Sprite2D in _rays:
+		rays.rotation = randf() * TAU
+		rays.visible = true
 	_age = 0.0
 	set_process(true)
 
@@ -148,12 +173,22 @@ func _process(delta: float) -> void:
 	_light.energy = light_energy * swell
 	_tint.color.a = screen_tint.a * swell
 	_tint.visible = swell > 0.0 and screen_tint.a > 0.0
+	var shine: float = _envelope(rays_times)
+	var ray_size: float = rays_radius * 2.0 / float(NavRealm.RAYS_SIZE)
+	for i: int in _rays.size():
+		var rays: Sprite2D = _rays[i]
+		var way: float = 1.0 if i == 0 else -0.6
+		rays.rotation += rays_turn * way * lerpf(0.3, 1.0, shine) * delta
+		rays.scale = Vector2.ONE * ray_size * (1.0 if i == 0 else 1.2) * lerpf(0.6, 1.0, minf(_age / maxf(rays_times.x + rays_times.y, 0.01), 1.0))
+		rays.modulate = Color(rays_color, rays_alpha * shine * (1.0 if i == 0 else 0.7))
 	if _age > rise_time:
 		_rise.emitting = false
 	if _age > _length:
 		_light.enabled = false
 		_tint.visible = false
 		_aura.visible = false
+		for rays: Sprite2D in _rays:
+			rays.visible = false
 		set_process(false)
 
 

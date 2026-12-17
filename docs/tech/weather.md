@@ -31,7 +31,7 @@ Durations are short for testing (since 2026-12-06; they were 30–110 s).
 - **Blending:** cover moves toward the stage's at `cover_rate` 0.06/s (a full clear-to-overcast change takes about 17 s), rain at `rain_rate` 0.1/s (were 0.03 and 0.05). Rain waits until cover is within 0.1 of the stage's, so clouds come before the rain; clearing, rain stops as cover falls.
 - **Wandering (testing):** with `wander` on, after the stage's duration it moves one stage up or down the list (`clearing_chance` 50% toward clear; at either end it turns back). It starts at `start_stage` 0 (clear). `set_stage(i)` jumps the target (still blended) and emits `stage_changed`.
 - **T (testing):** the `debug_rain` action (T since 2026-12-09, was R; the test level's `_unhandled_input` calls `Weather.toggle_test_rain()`) heads gradually into heavy rain and holds it, wandering off (about 17 s of clouding over, then about 10 s for the rain to build). T again heads back to clear and wanders again if it did before.
-- **Held** (since 2026-12-14, `set_held(on)`, `is_held()`; Nav uses it): reports no rain and a clear sky and stops changing until let go, so it resumes as it was.
+- **Held** (since 2026-12-14, `set_held(on)`, `is_held()`; Nav uses it): reports no rain and a clear sky and stops changing until let go, so it resumes as it was. Whatever reads it and keeps state (`Rain`, both `SkyClouds`) is paused by the level meanwhile, so it doesn't drift toward the clear sky (see `nav.md`).
 - **Debug:** the time panel shows "Weather: <stage> (cover %, rain %)" and a **Next** button (next stage, wrapping).
 
 ## What cover and rain change

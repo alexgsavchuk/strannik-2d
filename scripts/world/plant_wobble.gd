@@ -26,6 +26,8 @@ var _worlds: Array[GeneratedWorld] = []
 ## most one tick of it can add (rad/s).
 @export var blade_push: float = 0.0035
 @export var blade_max_kick: float = 3.0
+## A bullet passing through a bush kicks it along the shot (rad/s, random in this range).
+@export var bullet_kick: Vector2 = Vector2(0.9, 1.6)
 ## Bushes farther than this (px along x) from the player are left alone.
 @export var active_distance: float = 2400.0
 
@@ -131,6 +133,57 @@ func shake(at: Vector2, radius: float, height: float, kick: float) -> void:
 		var near: float = 1.0 - absf(offset.x) / maxf(radius, 1.0)
 		var side: float = signf(offset.x) if absf(offset.x) > 8.0 else (1.0 if randf() < 0.5 else -1.0)
 		_lean_speed[i] += side * kick * near * randf_range(0.8, 1.2)
+
+
+## A bullet flew from [param from] to [param to] (global): every ground bush whose box
+## (as the sword's) it crosses gets a kick along the shot (bullet_kick). Returns the middle
+## of each passage through a bush (where dust comes out).
+func shot_through(from: Vector2, to: Vector2) -> Array[Vector2]:
+	var passages: Array[Vector2] = []
+	var side: float = signf(to.x - from.x)
+	var low: float = minf(from.x, to.x)
+	var high: float = maxf(from.x, to.x)
+	for i: int in _bushes.size():
+		var entry: Variant = _bushes[i]
+		if not is_instance_valid(entry):
+			continue
+		var bush: Sprite2D = entry
+		# Only bushes at the play depth: a mesa's are far behind the shot.
+		if bush.get_parent().name != &"GroundBushes":
+			continue
+		var at: Vector2 = bush.global_position
+		var size: Vector2 = bush.texture.get_size() * bush.global_scale.abs()
+		if at.x + size.x * 0.4 < low or at.x - size.x * 0.4 > high:
+			continue
+		var box := Rect2(at.x - size.x * 0.4, at.y - size.y * 0.9, size.x * 0.8, size.y * 0.9)
+		var span: Vector2 = _clip_segment(from, to, box)
+		if span.x > span.y:
+			continue
+		passages.append(from.lerp(to, (span.x + span.y) * 0.5))
+		_lean_speed[i] += side * randf_range(bullet_kick.x, bullet_kick.y)
+	return passages
+
+
+## The part of the segment [param from]–[param to] inside [param box], as (enter, exit)
+## shares along it; enter > exit if it misses.
+static func _clip_segment(from: Vector2, to: Vector2, box: Rect2) -> Vector2:
+	var t0: float = 0.0
+	var t1: float = 1.0
+	var d: Vector2 = to - from
+	for axis: int in 2:
+		var start: float = from[axis]
+		var step: float = d[axis]
+		var lo: float = box.position[axis]
+		var hi: float = box.end[axis]
+		if absf(step) < 0.0001:
+			if start < lo or start > hi:
+				return Vector2(1.0, 0.0)
+			continue
+		var a: float = (lo - start) / step
+		var b: float = (hi - start) / step
+		t0 = maxf(t0, minf(a, b))
+		t1 = minf(t1, maxf(a, b))
+	return Vector2(t0, t1)
 
 
 ## The sword swept from its last tick to [param grip]–[param tip]: bushes it passes

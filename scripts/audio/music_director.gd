@@ -28,8 +28,10 @@ extends Node
 ## day/night track comes back.
 ##
 ## [b]Silent:[/b] [method set_silent] fades every track out (over a given time), e.g. with
-## the fade to black at death or to white leaving Nav; let go, the music comes back
-## (the day/night track over a given time, e.g. as the screen clears).
+## the fade to black at death or to white leaving Nav; let go, whatever is still fading
+## out finishes first, the pitch is set back to the [method set_pitch] target (as recorded
+## once out of Nav) while nothing is heard, and only then does the music come back (the
+## day/night track over a given time, e.g. as the screen clears).
 
 @export var day_night: DayNight
 ## Night sounds wait for this point of the cycle ([method DayNight.get_progress]: 1 is
@@ -106,8 +108,11 @@ var _combat: Track
 var _nav: Track
 var _nav_on: bool = false
 var _silent: bool = false
+var _pitch: float = 1.0  # the music's speed and pitch now (see set_pitch)
+var _pitch_target: float = 1.0
 var _silent_fade: float = 2.0  # time (s) tracks take to fade out while silent
 var _return_fade: float = -1.0  # the day/night track's fade-in after silence (-1: crossfade_time)
+var _hold_quiet: bool = false  # just set off silent: nothing starts until every track is out
 var _owl: AudioStreamPlayer
 var _crickets: Track
 var _crickets_timer: float = INF  # until the next stretch starts
@@ -172,23 +177,50 @@ func set_nav(on: bool) -> void:
 			_nav.level = 0.0
 
 
+## The music slowed and deepened (pitch_scale: speed and pitch together, e.g. 0.75 a
+## quarter slower and lower), eased to over about a second; 1 is as recorded.
+func set_pitch(scale: float) -> void:
+	_pitch_target = clampf(scale, 0.25, 2.0)
+
+
 ## Silent (fading every track out over [param fade_time] s; -1: nav_fade_out) until set
 ## off again. Off, [param fade_time] is how long the day/night track takes to come back
 ## (-1: crossfade_time).
 func set_silent(on: bool, fade_time: float = -1.0) -> void:
+	var was_silent: bool = _silent
 	_silent = on
 	if on:
-		_silent_fade = fade_time if fade_time >= 0.0 else nav_fade_out
+		if fade_time >= 0.0 or not was_silent:  # already fading out: keep that pace
+			_silent_fade = fade_time if fade_time >= 0.0 else nav_fade_out
 		_return_fade = -1.0
 	else:
 		_return_fade = fade_time
+		_hold_quiet = true  # what is still fading out (e.g. Nav's music) finishes first
 
 
 func _process(delta: float) -> void:
 	_clock += delta
-	if _silent:
+	if not is_equal_approx(_pitch, _pitch_target):
+		_pitch = lerpf(_pitch, _pitch_target, 1.0 - exp(-3.0 * delta))
+		if absf(_pitch - _pitch_target) < 0.002:
+			_pitch = _pitch_target
+		for track: Track in [_day, _night, _combat, _nav]:
+			track.player.pitch_scale = _pitch
+	if (_silent or _hold_quiet) and _pitch != _pitch_target and _all_quiet():
+		# Nothing heard: the pitch goes straight to where it should be.
+		_pitch = _pitch_target
+		for track: Track in [_day, _night, _combat, _nav]:
+			track.player.pitch_scale = _pitch
+	if _hold_quiet and not _silent and _all_quiet():
+		# All silent: back to the recorded pitch at once (unheard), then the music returns.
+		_hold_quiet = false
+		_pitch = _pitch_target
+		for track: Track in [_day, _night, _combat, _nav]:
+			track.player.pitch_scale = _pitch
+	if _silent or _hold_quiet:
 		for track: Track in [_day, _night, _combat, _crickets, _nav]:
-			_fade(track, 0.0, _silent_fade)
+			if _silent or track.target > 0.0:
+				_fade(track, 0.0, _silent_fade)
 			_update(track, delta)
 		return
 	if _in_combat and _clock - _last_action >= combat_timeout:
@@ -223,6 +255,14 @@ func _process(delta: float) -> void:
 	for track: Track in [_day, _night, _combat, _crickets, _nav]:
 		_update(track, delta)
 	_update_owl(delta, dark)
+
+
+## Whether every track has faded all the way out.
+func _all_quiet() -> bool:
+	for track: Track in [_day, _night, _combat, _crickets, _nav]:
+		if track.level > 0.0:
+			return false
+	return true
 
 
 ## A stretch of crickets now and then while it's dark.

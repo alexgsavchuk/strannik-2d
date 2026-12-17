@@ -12,7 +12,7 @@
 [ext_resource type="Resource" uid="uid://cahkaynllx0on" path="res://resources/gear/belt_sash_red.tres" id="belt_red"]
 [ext_resource type="Resource" uid="uid://0ryjq4fppxg0" path="res://resources/gear/belt_sash_white.tres" id="belt_white"]
 [ext_resource type="Resource" uid="uid://dx6agadujqb0m" path="res://resources/combat/buckler.tres" id="buckler"]
-[ext_resource type="Resource" path="res://resources/pickups/heart_medium.tres" id="heart_medium"]
+[ext_resource type="Resource" uid="uid://bat31i0dvqe6p" path="res://resources/pickups/heart_medium.tres" id="heart_medium"]
 [ext_resource type="Script" uid="uid://br5866tssvnb4" path="res://scripts/pickups/pickup_definition.gd" id="pickups_PH"]
 [ext_resource type="Resource" path="res://resources/combat/revolver.tres" id="revolver"]
 [ext_resource type="Resource" uid="uid://dkd4xll0kngxa" path="res://resources/combat/sword_test.tres" id="sword"]
@@ -68,8 +68,9 @@ blood_curve = 0.7
 coin_drop_chance = 0.5
 decapitation_chance = 0.25
 head_lift = Vector2(520, 820)
-head_push = Vector2(120, 380)
+head_push = Vector2(40, 150)
 head_spin = 14.0
+head_max_side_speed = 200.0
 head_gravity_scale = 1.5
 head_bounce = 0.45
 head_ground_slide_damp = 6.0
@@ -86,8 +87,10 @@ shield = ExtResource("buckler")
 shield_chance = 0.12
 aggro_range = 650.0
 aggro_delay = Vector2(0.15, 0.9)
-leash_range = 850.0
-give_up_time = 1.5
+leash_range = 1300.0
+give_up_time = 3.0
+gun_leash_range = 1900.0
+gun_give_up_time = 5.0
 reach = 105.0
 run_distance = 380.0
 run_pace = Vector2(0.8, 1)
@@ -123,7 +126,7 @@ leap_chance = 0.3
 leap_check = Vector2(1.5, 3)
 leap_height = 900.0
 gun = ExtResource("revolver")
-gun_chance = 0.2
+gun_chance = 0.35
 gun_distance = Vector2(320, 520)
 shoot_range = 760.0
 aim_time = Vector2(0.45, 0.8)
@@ -135,6 +138,14 @@ hybrid_chance = 0.5
 sword_distance = 190.0
 gun_distance_back = 340.0
 flee_distance = 170.0
+retreat_distance = 300.0
+retreat_closing = 140.0
+retreat_lookahead = 220.0
+retreat_time = Vector2(1.2, 2.4)
+retreat_rest = Vector2(1.2, 2.4)
+gun_mode_hold = Vector2(0.7, 1.6)
+backstep_chance = 0.4
+keep_away_share = 0.85
 min_group_size = 1
 max_group_size = 3
 wander_radius = 320.0

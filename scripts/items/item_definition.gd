@@ -4,8 +4,8 @@ extends Resource
 ## hold these with a count; the definition itself never changes in play.
 
 ## WEAPON and SHIELD (since 2026-12-07) and FIREARM (2026-12-09) are last, so saved items
-## keep their values. WEAPON is a melee weapon.
-enum Type { TREASURE, AMMO, BACKPACK, BELT, HEAD, FACE, NECK, SHOULDERS, CHEST, HANDS, LEGS, FEET, RING, TRINKET, WEAPON, SHIELD, FIREARM }
+## keep their values. WEAPON is a melee weapon. FOOD (2026-12-16) likewise.
+enum Type { TREASURE, AMMO, BACKPACK, BELT, HEAD, FACE, NECK, SHOULDERS, CHEST, HANDS, LEGS, FEET, RING, TRINKET, WEAPON, SHIELD, FIREARM, FOOD }
 ## JUNK: next to worthless (droppings and the like). Last, so saved items keep their values.
 enum Rarity { COMMON, UNCOMMON, RARE, JUNK }
 ## What a crafted item is made of: one material each (NONE: not applicable, e.g. gems).
@@ -13,7 +13,7 @@ enum ItemMaterial { NONE, CLOTH, LEATHER, IRON, WOOD }
 
 ## Shown names, matching [enum Type] and [enum Rarity].
 const TYPE_NAMES: PackedStringArray = ["Treasure", "Ammo", "Backpack", "Belt", "Head", "Face",
-	"Neck", "Shoulders", "Chest", "Hands", "Legs", "Feet", "Ring", "Trinket", "Melee", "Shield", "Firearm"]
+	"Neck", "Shoulders", "Chest", "Hands", "Legs", "Feet", "Ring", "Trinket", "Melee", "Shield", "Firearm", "Food"]
 const RARITY_NAMES: PackedStringArray = ["Common Item", "Uncommon Item", "Rare Item", "Junk"]
 const MATERIAL_NAMES: PackedStringArray = ["", "Cloth", "Leather", "Iron", "Wood"]
 ## Equipment slots each type can be worn in (none: it can't be worn).
@@ -48,6 +48,33 @@ const TYPE_SLOTS: Dictionary = {
 ## number key ([PlayerCombat]).
 @export var hand_item: HandItem
 
+@export_group("Use")
+## Food (and other consumables later) is used up: double click it (backpack or quick belt)
+## or press its quick belt key. Eating it heals heal_amount health.
+@export var heal_amount: int = 0
+## Seconds before it (or anything sharing its cooldown_group) can be used again.
+@export var use_cooldown: float = 0.0
+## Items with the same group share one cooldown (empty: its own).
+@export var cooldown_group: StringName = &""
+## The sprite held in the hand while it is used (eaten), and its size there.
+@export var held_texture: Texture2D
+@export var held_scale: float = 1.0
+
+@export_group("Forage")
+## Grows on bushes (GeneratedWorld.bush_forage): one of these is drawn on a bush that has
+## some, and goes when the bush is picked clean.
+@export var bush_textures: Array[Texture2D] = []
+
+
+## Used up when used (food).
+func is_consumable() -> bool:
+	return type == Type.FOOD
+
+
+## What its cooldown is kept under: its group, or itself.
+func cooldown_key() -> Variant:
+	return cooldown_group if cooldown_group != &"" else self
+
 
 func get_type_name() -> String:
 	return TYPE_NAMES[type]
@@ -61,6 +88,30 @@ func get_type_line() -> String:
 ## The material's name ("Iron"), empty for none.
 func get_material_name() -> String:
 	return MATERIAL_NAMES[material]
+
+
+## The tooltip's stat lines: a weapon's damage per hit (a sword's quick swing; a gun's shot) (from its hand item), a food's
+## health. Empty: none.
+func get_stat_lines() -> PackedStringArray:
+	var lines := PackedStringArray()
+	if hand_item is MeleeWeapon:
+		var weapon: MeleeWeapon = hand_item
+		lines.append("%s damage" % _damage_range(weapon.base_damage * weapon.quick_damage_scale,
+			weapon.base_damage * weapon.quick_damage_scale, weapon.damage_variance))
+	elif hand_item is Gun:
+		var gun: Gun = hand_item
+		lines.append("%s damage" % _damage_range(gun.base_damage, gun.base_damage, gun.damage_variance))
+	if heal_amount > 0:
+		lines.append("Restores %d health" % heal_amount)
+	return lines
+
+
+## "9–11" for damage from [param low] to [param high] before a ±[param variance] roll,
+## rounded as hits are (at least 1).
+static func _damage_range(low: float, high: float, variance: float) -> String:
+	var a: int = maxi(roundi(low * (1.0 - variance)), 1)
+	var b: int = maxi(roundi(high * (1.0 + variance)), 1)
+	return str(a) if a == b else "%d–%d" % [a, b]
 
 
 func get_rarity_name() -> String:

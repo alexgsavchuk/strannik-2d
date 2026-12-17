@@ -31,12 +31,22 @@ signal item_stowed(item: HandItem)
 ## The moment the hand reaches the pack during a draw or stow (the item appears or
 ## vanishes); [param drawn] is true for a draw.
 signal item_swapped(item: HandItem, drawn: bool)
+## Both hands were emptied at once ([method release_held]: dropped on death).
+signal hands_released
 ## A gun fired from [param muzzle] (global) toward [param end]: where the shot stopped (on
 ## [param struck], a body it hit, or terrain with [param normal]; normal zero and struck
 ## null: it hit nothing). A body hit is also reported by hit_landed.
 signal shot_fired(gun: Gun, muzzle: Vector2, end: Vector2, normal: Vector2, struck: Node2D)
 ## The gun in hand clicks at [param at] (global): it is raised to aim, or a reload starts.
 signal gun_clicked(at: Vector2)
+## A quick belt key was pressed (slot [param index], 0 = key 1), whatever is on it (the
+## inventory eats food on it).
+signal quick_slot_pressed(index: int)
+## The food being eaten ([method eat]) was swallowed, at [param mouth] (global): heal now.
+signal ate(item: ItemDefinition, mouth: Vector2)
+## A bite while eating, at [param mouth] (global), [param facing] 1 = right, -1 = left: spit
+## flies from it.
+signal bit(mouth: Vector2, facing: int)
 
 ## World tile size (px), for knockback given in tiles.
 const TILE_SIZE: float = 64.0
@@ -101,6 +111,33 @@ var block_held: bool = false
 ## again while the last swing recovers).
 @export var attack_buffer_time: float = 0.25
 
+@export_group("Blade glow")
+## A glowing swing (flash_blade) starts this share of the way to its peak and brightens
+## toward the end of the arc; after it, back to normal over blade_glow_fade_time (s).
+@export_range(0.0, 1.0) var blade_glow_start: float = 0.15
+@export var blade_glow_fade_time: float = 0.09
+
+@export_group("Eating")
+## Seconds an eat takes: reach to the hip pouch, bring it up, three bites, arm back down.
+@export var eat_time: float = 1.35
+## Arm poses (shoulder, elbow, wrist; rig space, not relative to the aim): the hand at the
+## pouch on the hip, and at the mouth.
+@export var eat_pouch_pose: Vector3 = Vector3(0.1, 0.55, 0.2)
+@export var eat_mouth_pose: Vector3 = Vector3(0.8, 2.3, -0.4)
+## The food's sprite on the hand: offset (hand bone px) and draw order within the rig (over
+## the head, under the near hand, so the fingers close over it).
+@export var eat_held_offset: Vector2 = Vector2(4.0, 1.0)
+@export var eat_held_z: int = 125
+## Where spit flies from at each bite: from the head's centre, x toward the way he faces
+## (times the rig's size).
+@export var eat_mouth_offset: Vector2 = Vector2(14.0, 6.0)
+## Shares of eat_time: the food comes out of the pouch, the bites (each shrinks it), it is
+## swallowed (ate), and it is gone.
+@export var eat_grab_at: float = 0.17
+@export var eat_bites: PackedFloat32Array = [0.47, 0.58, 0.69]
+@export var eat_swallow_at: float = 0.72
+@export var eat_gone_at: float = 0.78
+
 @export_group("Hits")
 ## Physics layers a swing can hit (characters). Bodies there with a take_hit(hit) method
 ## are hit, once per swing each; the owner never.
@@ -124,6 +161,11 @@ var _hands: Dictionary = {}  # HandItem.Hand -> HandState
 var _attack: Attack = Attack.NONE
 var _last_fight: int = -100000  # ticks (ms) of the last hit landed
 var _attack_time: float = 0.0
+## The blade's glow this swing (flash_blade): its peak brightness (0: none) and, once the
+## swing is done, how far it has faded back (s, -1: not yet).
+var _blade_glow: float = 0.0
+var _blade_glow_from: float = 1.0
+var _blade_glow_fade: float = -1.0
 var _hold_time: float = 0.0
 var _heavy: bool = false
 var _windup_from: Vector3
@@ -168,6 +210,15 @@ var _wanted_aim: bool = false  # last frame's aim request: a new one clicks
 var _spread: float = 0.0
 var _bloom: float = 0.0
 var _trigger: bool = false
+## Eating: seconds in (-1: not eating), what, with which hand, the food's sprite, and the
+## held item's sprite hidden meanwhile (if that hand held something).
+var _eat: float = -1.0
+var _eat_item: ItemDefinition
+var _eat_hand: HandState
+var _eat_sprite: Sprite2D
+var _eat_hidden: Sprite2D
+var _eat_swallowed: bool = false
+var _eat_bitten: int = 0  # bites taken so far
 
 @onready var _rig: HumanoidRig = get_node(^"../Rig")
 
@@ -237,6 +288,13 @@ func get_raise() -> float:
 	return _raise if _gun() != null else 0.0
 
 
+## Lowers the gun arm to its carry pose now (drops the after-shot ready time and any
+## buffered shot); aiming again raises it.
+func lower_gun() -> void:
+	_gun_ready = 0.0
+	_attack_buffer = 0.0
+
+
 ## Starts reloading the gun in hand, if it isn't full and there is ammo for more. Returns
 ## whether it started.
 func reload() -> bool:
@@ -286,6 +344,54 @@ func get_muzzle() -> Vector2:
 	if gun == null or main.sprite == null:
 		return Vector2.INF
 	return main.sprite.global_transform * gun.muzzle
+
+
+## The blade in hand glows white through this swing (call it as the swing starts): its
+## sprite brightened (the painter draws it with its self_modulate; the bright steel clips
+## to white) from blade_glow_start of the way at the start of the arc up to
+## [param brightness] times at its end, then quickly back over blade_glow_fade_time.
+func flash_blade(brightness: float = 3.0) -> void:
+	var main: HandState = _hands[HandItem.Hand.MAIN]
+	if main.sprite == null or not (main.item is MeleeWeapon):
+		return
+	_blade_glow = brightness
+	_blade_glow_fade = -1.0
+
+
+func _update_blade_glow(delta: float) -> void:
+	if _blade_glow <= 0.0:
+		return
+	var main: HandState = _hands[HandItem.Hand.MAIN]
+	var weapon: MeleeWeapon = _weapon()
+	if main.sprite == null or weapon == null:
+		_blade_glow = 0.0
+		return
+	var level: float = 1.0
+	if _attack == Attack.SWING and _blade_glow_fade < 0.0:
+		var duration: float = weapon.heavy_swing_time if _heavy else weapon.quick_swing_time
+		var u: float = clampf(_attack_time / maxf(duration, 0.001), 0.0, 1.0)
+		level = lerpf(1.0 + (_blade_glow - 1.0) * blade_glow_start, _blade_glow, u * u)
+		_blade_glow_from = level
+	else:
+		if _blade_glow_fade < 0.0:
+			_blade_glow_fade = 0.0
+		_blade_glow_fade += delta
+		var k: float = clampf(_blade_glow_fade / maxf(blade_glow_fade_time, 0.001), 0.0, 1.0)
+		level = lerpf(_blade_glow_from, 1.0, 1.0 - pow(1.0 - k, 2.0))
+		if k >= 1.0:
+			_blade_glow = 0.0
+	main.sprite.self_modulate = Color(level, level, level)
+
+
+## The way the barrel of the gun in hand points (global, unit; the texture's x axis
+## toward the muzzle); Vector2.ZERO without one.
+func get_barrel_direction() -> Vector2:
+	var gun: Gun = _gun()
+	var main: HandState = _hands[HandItem.Hand.MAIN]
+	if gun == null or main.sprite == null:
+		return Vector2.ZERO
+	var along: float = 1.0 if gun.muzzle.x >= 0.0 else -1.0
+	return main.sprite.global_transform.basis_xform(Vector2(along, 0.0)).normalized()
 
 
 ## Where the gun in hand ejects its cartridges (global); Vector2.INF without one.
@@ -413,6 +519,7 @@ func release_held() -> Array[Dictionary]:
 	var released: Array[Dictionary] = []
 	_trail.end()
 	_attack = Attack.NONE
+	_end_eat()
 	for hand: HandItem.Hand in [HandItem.Hand.MAIN, HandItem.Hand.OFF]:
 		var state: HandState = _hands[hand]
 		if state.sprite != null and state.sprite.texture != null and state.sprite.visible:
@@ -423,6 +530,7 @@ func release_held() -> Array[Dictionary]:
 		state.task = Task.NONE
 		state.queued = null
 		state.weight = 0.0
+	hands_released.emit()
 	return released
 
 
@@ -449,6 +557,7 @@ func stow(hand: HandItem.Hand) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	for i: int in 10:
 		if event.is_action_pressed(StringName("quick_slot_%d" % (i + 1))):
+			quick_slot_pressed.emit(i)
 			_use_slot(i)
 			get_viewport().set_input_as_handled()
 			return
@@ -474,7 +583,7 @@ func _physics_process(delta: float) -> void:
 			_attack_buffer = maxf(_attack_buffer, 0.05)  # holding fires again when it can
 	if _attack_buffer > 0.0:
 		_attack_buffer -= delta
-		if (_try_fire() if main.item is Gun else _start_windup()):
+		if _eat < 0.0 and (_try_fire() if main.item is Gun else _start_windup()):
 			_attack_buffer = 0.0
 	var torso: float = 0.0
 	for state: HandState in [main, off]:
@@ -507,6 +616,8 @@ func _physics_process(delta: float) -> void:
 				_pose_gun(main, aim_center)
 			elif _attack != Attack.NONE:
 				torso = _pose_attack(main, aim_center, delta)
+	_pose_eat(delta)
+	_update_blade_glow(delta)
 	for state: HandState in [main, off]:
 		if state.weight > 0.0:
 			_rig.set_arm_override(state.side, state.pose.x, state.pose.y, state.pose.z, state.weight)
@@ -552,7 +663,7 @@ func remove_held(item: HandItem) -> void:
 
 
 func _use_slot(index: int) -> void:
-	if index >= quick_belt.size() or quick_belt[index] == null:
+	if index >= quick_belt.size() or quick_belt[index] == null or _eat >= 0.0:
 		return
 	var item: HandItem = quick_belt[index]
 	var state: HandState = _hands[item.hand]
@@ -724,12 +835,133 @@ func _on_rig_posed() -> void:
 	off.sprite.transform = hand_in_rig.affine_inverse() * upright
 
 
+# --- Eating ------------------------------------------------------------------
+
+## Whether the hands are free to eat: not eating already, attacking, reloading, or
+## drawing or stowing.
+func can_eat() -> bool:
+	if _eat >= 0.0 or _attack != Attack.NONE or _reload >= 0.0:
+		return false
+	for state: HandState in [_hands[HandItem.Hand.MAIN], _hands[HandItem.Hand.OFF]]:
+		if state.task != Task.NONE:
+			return false
+	return true
+
+
+## Whether he is eating now.
+func is_eating() -> bool:
+	return _eat >= 0.0
+
+
+## Eats [param item] (one, already taken from the inventory): a free hand (the near one
+## first) reaches to the hip pouch, brings the food up and stuffs it in, three bites; ate is
+## emitted when it is swallowed. With both hands full, the far hand's item is hidden
+## meanwhile (a raised shield comes down). Attacks wait until it is done.
+func eat(item: ItemDefinition) -> void:
+	if item == null or _eat >= 0.0:
+		return
+	var main: HandState = _hands[HandItem.Hand.MAIN]
+	var off: HandState = _hands[HandItem.Hand.OFF]
+	_eat_hand = main if main.item == null else off
+	_eat_item = item
+	_eat = 0.0
+	_eat_swallowed = false
+	_eat_bitten = 0
+	_eat_hidden = null
+	if _eat_hand.sprite != null:
+		_eat_hidden = _eat_hand.sprite
+		_eat_hidden.visible = false
+	_eat_sprite = Sprite2D.new()
+	_eat_sprite.name = "Eating"
+	_eat_sprite.set_meta(&"held_item", true)
+	_eat_sprite.texture = item.held_texture if item.held_texture != null else item.icon
+	_eat_sprite.position = eat_held_offset
+	_eat_sprite.scale = Vector2.ONE * item.held_scale
+	_eat_sprite.z_index = eat_held_z
+	_eat_sprite.visible = false
+	_rig.get_hand_bone(_eat_hand.side).add_child(_eat_sprite)
+
+
+## The eating arm's pose, laid over whatever that hand was doing.
+func _pose_eat(delta: float) -> void:
+	if _eat < 0.0:
+		return
+	_eat += delta
+	var u: float = _eat / maxf(eat_time, 0.001)
+	if u >= 1.0:
+		_end_eat()
+		return
+	var pose: Vector3
+	if u < 0.2:
+		pose = hang_pose.lerp(eat_pouch_pose, smoothstep(0.0, 0.2, u))
+	elif u < 0.4:
+		pose = eat_pouch_pose.lerp(eat_mouth_pose, smoothstep(0.2, 0.4, u))
+	elif u < 0.8:
+		# Stuffing: the hand pushes in at each bite.
+		var push: float = 0.0
+		for bite: float in eat_bites:
+			push = maxf(push, 1.0 - absf(u - bite) / 0.05)
+		pose = eat_mouth_pose + Vector3(0.12, 0.2, 0.15) * push
+	else:
+		pose = eat_mouth_pose.lerp(hang_pose, smoothstep(0.8, 1.0, u))
+	var e: float = smoothstep(0.0, 0.1, u) * (1.0 - smoothstep(0.88, 1.0, u))
+	_eat_hand.pose = _eat_hand.pose.lerp(pose, e)
+	_eat_hand.weight = lerpf(_eat_hand.weight, 1.0, e)
+	# The food: out of the pouch, smaller with each bite, gone after the last.
+	if _eat_sprite != null:
+		_eat_sprite.visible = u >= eat_grab_at and u < eat_gone_at
+		var left: float = 1.0
+		for bite: float in eat_bites:
+			if u >= bite:
+				left -= 0.27
+		_eat_sprite.scale = Vector2.ONE * _eat_item.held_scale * maxf(left, 0.15)
+	if _eat_bitten < eat_bites.size() and u >= eat_bites[_eat_bitten]:
+		_eat_bitten += 1
+		bit.emit(_mouth_position(), _rig.facing)
+	if not _eat_swallowed and u >= eat_swallow_at:
+		_eat_swallowed = true
+		ate.emit(_eat_item, _rig.get_head_position() + Vector2(0.0, -20.0 * _rig.size))
+
+
+## The mouth (global): forward of and a little under the head's centre.
+func _mouth_position() -> Vector2:
+	return _rig.get_head_position() + Vector2(eat_mouth_offset.x * float(_rig.facing), eat_mouth_offset.y) * _rig.size
+
+
+func _end_eat() -> void:
+	if _eat < 0.0:
+		return
+	_eat = -1.0
+	if is_instance_valid(_eat_sprite):
+		_eat_sprite.queue_free()
+	_eat_sprite = null
+	if is_instance_valid(_eat_hidden) and _eat_hand != null and _eat_hand.sprite == _eat_hidden:
+		_eat_hidden.visible = true
+	_eat_hidden = null
+
+
+# --- Cooldowns -----------------------------------------------------------------
+
+## How much of [param item]'s cooldown is left (1 .. 0 ready), for the HUD: a gun in hand
+## waits between shots, and its reload counts as a cooldown too.
+func get_item_cooldown(item: HandItem) -> float:
+	var gun: Gun = item as Gun
+	if gun == null or _hands[HandItem.Hand.MAIN].item != gun:
+		return 0.0
+	var share: float = _fire_wait / maxf(gun.fire_interval, 0.001)
+	if _reload >= 0.0:
+		share = maxf(share, 1.0 - _reload / maxf(gun.reload_time, 0.001))
+	return clampf(share, 0.0, 1.0)
+
+
 # --- Blocking ----------------------------------------------------------------
+
 
 func _update_block(delta: float, _main: HandState, off: HandState) -> void:
 	# Only a shield blocks: without one, block does nothing.
 	var has_shield: bool = off.item is Shield and off.task == Task.NONE
-	var wants: bool = (Input.is_action_pressed(&"block") if use_input else block_held) and has_shield
+	var wants: bool = (Input.is_action_pressed(&"block") if use_input else block_held) and has_shield \
+		and not (_eat >= 0.0 and _eat_hand == off)
 	if _guard_broken > 0.0:
 		_guard_broken -= delta
 		wants = false

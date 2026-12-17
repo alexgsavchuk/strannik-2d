@@ -63,6 +63,10 @@ extends Node2D
 @export var smoke_drift: float = 14.0
 
 @export_group("Casing")
+## Drawn this far above the shooter's depth (not z_above): the depth it was fired at (a
+## mesa's, or the ground's), behind the characters there (their painter is RIG_Z over it)
+## and anything nearer.
+@export var casing_z: int = 1
 ## Thrown back over the shooter's shoulder: speeds (px/s) back and up, spin (rad/s).
 @export var casing_back: Vector2 = Vector2(90.0, 190.0)
 @export var casing_up: Vector2 = Vector2(260.0, 360.0)
@@ -170,12 +174,14 @@ func _make_sprite(texture: Texture2D, anchor: Vector2) -> Sprite2D:
 ## A shot from [param muzzle] to [param end] (global), by a shooter drawn at [param draw_z].
 ## [param follow] (optional) returns where the muzzle is now: the flash, glow and light
 ## stay on it through the recoil (Vector2.INF: stay put). A cartridge flies out of
-## [param eject_at] unless it is Vector2.INF.
+## [param eject_at] unless it is Vector2.INF. The flash and glow point along [param barrel]
+## (the gun's barrel, global) if given, else along the shot.
 func fire(muzzle: Vector2, end: Vector2, draw_z: int, follow: Callable = Callable(),
-		eject_at: Vector2 = Vector2.INF) -> void:
+		eject_at: Vector2 = Vector2.INF, barrel: Vector2 = Vector2.ZERO) -> void:
 	z_index = draw_z + z_above
 	var direction: Vector2 = (end - muzzle).normalized()
 	var angle: float = direction.angle()
+	var flash_angle: float = barrel.angle() if barrel != Vector2.ZERO else angle
 	# Flash and glow, pointing along the shot, a little different each time.
 	var flash: Flash = _flashes[_next_flash]
 	_next_flash = (_next_flash + 1) % MAX_FLASHES
@@ -184,7 +190,7 @@ func fire(muzzle: Vector2, end: Vector2, draw_z: int, follow: Callable = Callabl
 	var flip: bool = _rng.randf() < 0.5
 	for sprite: Sprite2D in [flash.glow, flash.flash]:
 		sprite.global_position = muzzle
-		sprite.rotation = angle + _rng.randf_range(-0.06, 0.06)
+		sprite.rotation = flash_angle + _rng.randf_range(-0.03, 0.03)
 		# Flipped, the anchor's row mirrors: mirror the offset with it.
 		if sprite.flip_v != flip:
 			sprite.offset.y = -sprite.offset.y
@@ -221,6 +227,8 @@ func fire(muzzle: Vector2, end: Vector2, draw_z: int, follow: Callable = Callabl
 		casing.rest_left = _rng.randf_range(casing_rest.x, casing_rest.y)
 		casing.age = 0.0
 		casing.sprite.global_position = eject_at
+		casing.sprite.z_as_relative = false
+		casing.sprite.z_index = draw_z + casing_z
 		casing.sprite.rotation = angle
 		casing.sprite.scale = Vector2.ONE * casing_scale
 		casing.sprite.modulate = Color.WHITE

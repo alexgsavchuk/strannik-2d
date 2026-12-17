@@ -36,6 +36,7 @@ func bind(inventory: PlayerInventory, combat: PlayerCombat) -> void:
 	inventory.quick_belt_changed.connect(refresh)
 	if combat != null:
 		combat.item_swapped.connect(func(_item: HandItem, _drawn: bool) -> void: refresh())
+		combat.hands_released.connect(refresh)
 	refresh()
 
 
@@ -44,6 +45,6 @@ func refresh() -> void:
 		return
 	for slot: ItemSlot in _slots:
 		var item: ItemDefinition = _inventory.get_quick(slot.index)
-		slot.set_stack(ItemStack.new(item, 1) if item != null else null)
+		slot.set_stack(ItemStack.new(item, _inventory.get_quick_count(slot.index)) if item != null else null)
 		slot.active = item != null and _combat != null and item.hand_item != null and _combat.is_held(item.hand_item)
 

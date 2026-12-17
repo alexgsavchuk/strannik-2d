@@ -37,6 +37,13 @@ var can_collect: Callable
 ## Seconds after spawning before the first check, so a freshly built world's
 ## collision is in place.
 @export var ground_check_delay: float = 0.2
+## A rest point found inside solid ground (not one-way tops such as crates and mesas) is
+## raised to the surface above it, searched up to max_raise px.
+@export var max_raise: float = 320.0
+## A falling pickup lands on a one-way top (a crate) at its own depth found between up to
+## this far (px) above where it is drawn and its rest point (it moves at most this far a
+## tick), rather than dropping through it.
+@export var top_catch_reach: float = 24.0
 @export_group("Popup")
 @export var popup_rise: float = 46.0
 @export var popup_time: float = 0.85
@@ -172,11 +179,76 @@ func _check_ground() -> void:
 			if collector is CollisionObject2D:
 				exclude.append((collector as CollisionObject2D).get_rid())
 		var rest: Vector2 = pickup.get_rest_point()
+		if _unbury(space, pickup, rest, exclude):
+			continue
+		if falling and _catch_on_top(space, pickup, rest, exclude):
+			continue
 		var hit: Dictionary = GroundProbe.below(space, rest - Vector2(0.0, 6.0), max_drop + 6.0, ground_mask, exclude)
 		if hit.is_empty() or (hit.position as Vector2).y <= rest.y + ground_tolerance:
 			continue
 		pickup.drop_to((hit.position as Vector2).y)
 		pickup.z_index = int(hit.stand_z) + surface_z_offset
+
+
+## If [param rest] (the pickup's rest point) is inside solid ground, raises the pickup to
+## the surface above it and returns true (see max_raise).
+func _unbury(space: PhysicsDirectSpaceState2D, pickup: Pickup, rest: Vector2, exclude: Array[RID]) -> bool:
+	var probe: Vector2 = rest - Vector2(0.0, ground_tolerance + 1.0)
+	if not _in_solid(space, probe, exclude):
+		return false
+	# Up out of the ground, then down on to its surface.
+	var top: Vector2 = probe
+	var clear: bool = false
+	while rest.y - top.y < max_raise:
+		top.y -= 16.0
+		if not _in_solid(space, top, exclude):
+			clear = true
+			break
+	if not clear:
+		return false  # (deep in rock: leave it)
+	var hit: Dictionary = GroundProbe.below(space, top, rest.y - top.y, ground_mask, exclude)
+	if hit.is_empty():
+		return false
+	pickup.raise_to((hit.position as Vector2).y)
+	pickup.z_index = int(hit.stand_z) + surface_z_offset
+	pickup.needs_ground_check = true
+	return true
+
+
+## A popped pickup coming down from above a one-way top (a crate) at its own depth, between
+## it and its rest point, lands on that top instead of dropping through it. Returns true if
+## it did.
+func _catch_on_top(space: PhysicsDirectSpaceState2D, pickup: Pickup, rest: Vector2, exclude: Array[RID]) -> bool:
+	var bottom: float = pickup.get_visual_position().y + pickup.definition.rest_height  # (where it is drawn)
+	if bottom >= rest.y - ground_tolerance:
+		return false
+	var from := Vector2(rest.x, bottom - top_catch_reach)
+	var query := PhysicsRayQueryParameters2D.create(from, Vector2(rest.x, rest.y - ground_tolerance), ground_mask, exclude)
+	var hit: Dictionary = space.intersect_ray(query)
+	if hit.is_empty():
+		return false
+	var other: CollisionObject2D = hit.collider as CollisionObject2D
+	if other == null or not GroundProbe.is_one_way(other, int(hit.shape)):
+		return false
+	var depth: int = int(other.get_meta(&"stand_z", 0))
+	if depth + surface_z_offset != pickup.z_index:
+		return false  # (a top at another depth: it passes in front of or behind it)
+	pickup.raise_to((hit.position as Vector2).y)
+	pickup.needs_ground_check = true
+	return true
+
+
+## Whether [param point] is inside solid ground (one-way tops don't count).
+func _in_solid(space: PhysicsDirectSpaceState2D, point: Vector2, exclude: Array[RID]) -> bool:
+	var query := PhysicsPointQueryParameters2D.new()
+	query.position = point
+	query.collision_mask = ground_mask
+	query.exclude = exclude
+	for hit: Dictionary in space.intersect_point(query, 8):
+		var other: CollisionObject2D = hit.collider as CollisionObject2D
+		if other != null and not GroundProbe.is_one_way(other, int(hit.shape)):
+			return true
+	return false
 
 
 func _collect(pickup: Pickup) -> void:

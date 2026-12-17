@@ -82,6 +82,12 @@ signal lunged(direction: int)
 @export var coyote_time: float = 0.1
 ## A jump pressed this long (s) before landing still happens.
 @export var jump_buffer: float = 0.12
+## Wedged: in the air but held up (resting on something under him, not falling) for
+## wedge_time s, e.g. his rounded feet caught between two crates' corners with a gap
+## narrower than him. He may jump, and is slid sideways (the way he pushes, else faces)
+## at wedge_slide px/s until he stands on one side or drops through.
+@export var wedge_time: float = 0.12
+@export var wedge_slide: float = 140.0
 
 @export_group("Knockback")
 ## Ground friction while knocked back (share of ground_friction): lower slides further.
@@ -135,6 +141,7 @@ var jump_held: bool = false
 
 var _coyote: float = 0.0
 var _buffer: float = 0.0
+var _wedged_for: float = 0.0  # s held up in the air (see wedge_time)
 var _was_on_floor: bool = true
 var _fall_speed: float = 0.0
 var _stomping: bool = false
@@ -381,8 +388,8 @@ func is_dead() -> bool:
 	return _death_ragdoll != null
 
 
-## Health gone: no more input, physics or hits; his arms go limp with the body (what he
-## holds stays in his hands) and the body is thrown along the killing blow.
+## Health gone: no more input, physics or hits; his arms go limp with the body (the level
+## drops what he holds, on player_died) and the body is thrown along the killing blow.
 func _die_as_player(hit: MeleeHit) -> void:
 	_pose_before_death.clear()
 	for bone: Node in rig.find_children("*", "Bone2D", true, false):
@@ -453,6 +460,9 @@ func revive(point: Vector2, depth: int = 0, get_up_time: float = 0.0) -> void:
 		if is_instance_valid(bone):
 			(bone as Bone2D).transform = _pose_before_death[bone]
 	_pose_before_death.clear()
+	# Then every limb as set up (not as it was mid-swing or mid-flinch when he died): he
+	# gets up into, and stands in, his starting pose.
+	rig.reset_to_rest()
 	rig.frozen = false
 	rig.modulate.a = 1.0
 	if _layer_before_death != 0:
@@ -490,6 +500,16 @@ func revive(point: Vector2, depth: int = 0, get_up_time: float = 0.0) -> void:
 	_get_up_time = get_up_time
 	_get_up_left = get_up_time
 	_pose_get_up(0.0)
+
+
+## Empty-handed and standing as set up (e.g. a new run after being lost in Nav): lets go of
+## whatever was in his hands (nothing to draw again on getting up) and puts every limb
+## back at rest, with no held-item arm poses left over.
+func reset_pose() -> void:
+	if _combat != null:
+		_combat.release_held()
+	_get_up_draw.clear()
+	rig.reset_to_rest()
 
 
 ## Whether NPCs leave him alone: dead, getting up, or up for less than spare_time s.
@@ -643,6 +663,7 @@ func _physics_process(delta: float) -> void:
 	var speed_before: float = velocity.x
 	_move()
 	_check_wall_bounce(speed_before)
+	_check_wedged(delta)
 
 	var landed: bool = is_on_floor() and not _was_on_floor
 	if landed:
@@ -742,6 +763,28 @@ func _update_crouch() -> void:
 ## height difference. One-way platforms overhead don't block it.
 func _can_stand() -> bool:
 	return not test_move(global_transform, Vector2(0.0, crouch_height - _stand_height))
+
+
+## Frees him if he is wedged (see wedge_time): in the air, not rising, not dropping, and
+## touching something under him (a contact whose normal points up) for wedge_time s.
+func _check_wedged(delta: float) -> void:
+	if is_on_floor() or velocity.y < -1.0 or global_position.y - _previous_position.y > 0.5:
+		_wedged_for = 0.0
+		return
+	var held: bool = false
+	for i: int in get_slide_collision_count():
+		if get_slide_collision(i).get_normal().y < -0.2:
+			held = true
+			break
+	if not held:
+		_wedged_for = 0.0
+		return
+	_wedged_for += delta
+	if _wedged_for < wedge_time:
+		return
+	_coyote = coyote_time  # he can jump out
+	var side: float = signf(move_input) if move_input != 0.0 else float(rig.facing)
+	global_position.x += side * wedge_slide * delta
 
 
 func _update_jump(delta: float) -> void:

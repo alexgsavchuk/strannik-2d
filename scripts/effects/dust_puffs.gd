@@ -48,12 +48,14 @@ extends Node2D
 ## low along the ground both ways, some rising.
 @export var stomp_puffs: Vector2i = Vector2i(8, 16)
 @export var stomp_alpha: Vector2 = Vector2(0.3, 0.5)
-@export var stomp_scale: Vector2 = Vector2(0.8, 1.5)
+@export var stomp_scale: Vector2 = Vector2(0.8, 1.2)
+## Each puff's opacity is also × a random share in this range (some much fainter).
+@export var stomp_alpha_vary: Vector2 = Vector2(0.3, 1.0)
 @export var stomp_spread_speed: Vector2 = Vector2(120.0, 340.0)
 @export var stomp_width: float = 70.0
 ## The cloud's size follows the drop: x1 at stomp_size_drop px, within stomp_size_range.
 @export var stomp_size_drop: float = 260.0
-@export var stomp_size_range: Vector2 = Vector2(0.35, 1.3)
+@export var stomp_size_range: Vector2 = Vector2(0.35, 0.95)
 @export_group("Steam")
 ## Steam puffs: a paler, cooler tint, faint, small and narrow (taller than wide), rising
 ## slowly with a sway and growing as they thin out.
@@ -114,8 +116,9 @@ func watch(rig: HumanoidRig) -> void:
 
 
 ## A cloud of dust shaken out of a body hit at [param at] (world), driven along
-## [param direction], with [param strength] 0..1, on something drawn at [param draw_z].
-func puff_hit(at: Vector2, direction: Vector2, strength: float, draw_z: int) -> void:
+## [param direction], with [param strength] 0..1, on something drawn at [param draw_z],
+## tinted [param color] (default: hit_tint).
+func puff_hit(at: Vector2, direction: Vector2, strength: float, draw_z: int, color: Color = Color(0, 0, 0, 0)) -> void:
 	var s: float = clampf(strength, 0.0, 1.0)
 	var dir: Vector2 = direction.normalized() if direction.length() > 0.01 else Vector2.RIGHT
 	var count: int = _rng.randi_range(hit_puffs.x, maxi(hit_puffs.x, roundi(lerpf(hit_puffs.x, hit_puffs.y, s))))
@@ -126,7 +129,7 @@ func puff_hit(at: Vector2, direction: Vector2, strength: float, draw_z: int) -> 
 		var puff: Dictionary = _spawn(at, velocity, lerpf(hit_scale.x, hit_scale.y, s),
 			lerpf(hit_alpha.x, hit_alpha.y, s), draw_z, false)
 		if not puff.is_empty():
-			puff.color = hit_tint
+			puff.color = color if color.a > 0.0 else hit_tint
 		_place_free(puff, at + Vector2(_rng.randf_range(-10.0, 10.0), _rng.randf_range(-14.0, 14.0)),
 			draw_z + z_front, 1.0)
 
@@ -175,7 +178,7 @@ func puff_stomp(at: Vector2, strength: float, draw_z: int, drop: float = -1.0) -
 			-rise_speed * _rng.randf_range(0.5, 3.0))
 		var spot: Vector2 = at + Vector2(side * out * stomp_width * grow, 0.0)
 		var puff: Dictionary = _spawn(spot, velocity, lerpf(stomp_scale.x, stomp_scale.y, s) * grow * _rng.randf_range(0.8, 1.15),
-			lerpf(stomp_alpha.x, stomp_alpha.y, s), draw_z, true)
+			lerpf(stomp_alpha.x, stomp_alpha.y, s) * _rng.randf_range(stomp_alpha_vary.x, stomp_alpha_vary.y), draw_z, true)
 		if not puff.is_empty():
 			puff.color = impact_tint
 

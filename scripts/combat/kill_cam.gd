@@ -37,7 +37,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	if _elapsed != INF:
-		Engine.time_scale = 1.0
+		Engine.time_scale = DebugGameSpeed.speed
 
 
 ## An enemy was killed at [param at] (world); [param heavy]: by a charged blow. True if a
@@ -78,6 +78,6 @@ func _process(_delta: float) -> void:
 	if _elapsed >= ease_in + hold + ease_out:
 		level = 0.0
 		_elapsed = INF
-	Engine.time_scale = lerpf(1.0, slow_scale, level)
+	Engine.time_scale = lerpf(1.0, slow_scale, level) * DebugGameSpeed.speed
 	if camera != null:
 		camera.set_showcase(level, _point)

@@ -1,7 +1,7 @@
 class_name CharacterFrame
 extends HudPanel
 ## The always-shown frame in the top-left: the big circle with the health bar (red) and the
-## XP bar (blue) running out of it in painted troughs. The character's name and health
+## XP bar (gold, as the level-up) running out of it in painted troughs. The character's name and health
 ## ("70 / 100 HP") sit above the health bar; the level and XP ("Level 2", "60 / 150 XP") under
 ## the XP bar.
 ##
@@ -18,17 +18,20 @@ extends HudPanel
 
 @export_group("Bars")
 @export var health_fill: Texture2D = preload("res://assets/ui/hud/health_fill.png")
-@export var xp_fill: Texture2D = preload("res://assets/ui/hud/xp_fill.png")
+@export var xp_fill: Texture2D = preload("res://assets/ui/hud/xp_fill_gold.png")
 ## The inside of each painted trough (texture px): the fill is stretched over it.
 @export var health_rect: Rect2 = Rect2(141.0, 60.0, 227.0, 14.0)
 @export var xp_rect: Rect2 = Rect2(141.0, 88.0, 229.0, 8.0)
-## The pale chip or stretch: the fill drawn this many times brighter (clipped toward
-## white), this opaque, over the fill.
-@export var ghost_brightness: float = 3.0
-@export_range(0.0, 1.0) var ghost_alpha: float = 0.85
-## The change shows this long (s), then the bar moves at move_rate (share per s).
+## The pale chip or stretch, drawn flat over the fill in the bar's light colour, with a
+## near-white top edge this tall (texture px), like the enemies' health bars.
+@export var health_ghost_color: Color = Color(1.0, 0.67, 0.63)
+@export var xp_ghost_color: Color = Color(1.0, 0.9, 0.6)
+@export var ghost_emboss: float = 2.0
+@export_range(0.0, 1.0) var ghost_alpha: float = 0.95
+## The change shows this long (s), then the bar moves at move_rate (share per s): about
+## as many screen px per s as an enemy's bar (its 58 px drain at 1.2 a s; these are ~4× as long).
 @export var move_delay: float = 0.35
-@export var move_rate: float = 1.2
+@export var move_rate: float = 0.32
 
 @export_group("Text")
 ## Name above the health bar.
@@ -156,11 +159,11 @@ func _process(delta: float) -> void:
 
 
 func _draw_bars() -> void:
-	_draw_bar(health_fill, health_rect, _health)
-	_draw_bar(xp_fill, xp_rect, _xp)
+	_draw_bar(health_fill, health_rect, _health, health_ghost_color)
+	_draw_bar(xp_fill, xp_rect, _xp, xp_ghost_color)
 
 
-func _draw_bar(fill: Texture2D, rect: Rect2, bar: BarState) -> void:
+func _draw_bar(fill: Texture2D, rect: Rect2, bar: BarState, ghost_color: Color) -> void:
 	var tex: Vector2 = fill.get_size()
 	var high: float = maxf(bar.fill, bar.ghost)
 	if high <= 0.0:
@@ -168,10 +171,11 @@ func _draw_bar(fill: Texture2D, rect: Rect2, bar: BarState) -> void:
 	# The whole lit length (fill and ghost) as the painted fill, cut at its end...
 	_bars.draw_texture_rect_region(fill, Rect2(px(rect.position), px(Vector2(rect.size.x * high, rect.size.y))),
 		Rect2(Vector2.ZERO, Vector2(tex.x * high, tex.y)))
-	# ...with the ghost part paled.
+	# ...with the ghost part in the bar's light colour and a near-white top edge.
 	if bar.ghost > bar.fill:
 		var from: float = rect.size.x * bar.fill
-		var ghost_rect := Rect2(px(rect.position + Vector2(from, 0.0)), px(Vector2(rect.size.x * bar.ghost - from, rect.size.y)))
-		_bars.draw_texture_rect_region(fill, ghost_rect,
-			Rect2(Vector2(tex.x * bar.fill, 0.0), Vector2(tex.x * (bar.ghost - bar.fill), tex.y)),
-			Color(ghost_brightness, ghost_brightness, ghost_brightness, ghost_alpha))
+		var width: float = rect.size.x * bar.ghost - from
+		var color := Color(ghost_color, ghost_alpha)
+		_bars.draw_rect(Rect2(px(rect.position + Vector2(from, 0.0)), px(Vector2(width, rect.size.y))), color)
+		_bars.draw_rect(Rect2(px(rect.position + Vector2(from, 0.0)), px(Vector2(width, ghost_emboss))),
+			Color(ghost_color.lightened(0.6), ghost_alpha))

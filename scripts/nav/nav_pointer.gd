@@ -15,6 +15,14 @@ extends Control
 @export var color: Color = Color(0.74, 0.83, 0.92, 0.9)
 ## The words' colour.
 @export var hint_color: Color = Color(1.0, 1.0, 1.0, 0.92)
+## The secondary grey: the colour the arrow, the distance and the struggle ring's second
+## line (smaller, under its words) turn to as the dead hold on (see held_fade).
+@export var ring_subtext_color: Color = Color(0.82, 0.82, 0.82, 0.85)
+## 0 (free: the arrow, the distance and the ring's second line in [member color], light
+## blue) .. 1 (held a while: all three in [member ring_subtext_color], grey). Set by NavRealm.
+var held_fade: float = 0.0
+## The gap (px) between the ring's top and the baseline of its lowest line of words.
+@export var ring_text_gap: float = 26.0
 ## The arrow's length and width (px), and the text's size.
 @export var arrow_size: Vector2 = Vector2(18.0, 16.0)
 @export var font_size: int = 18
@@ -40,7 +48,10 @@ var _ring_life: float = 1.0
 var _ring_alpha: float = 0.0
 var _ring_text: String = ""
 var _ring_text_size: int = 15
+var _ring_subtext: String = ""
+var _ring_subtext_size: int = 12
 var _ring_width: float = 3.0
+var _ring_flash: float = 0.0  # 0..1: the arcs brighter (a press)
 ## The life ring's colours: its faint fill, the life left and the life lost.
 @export var ring_fill: Color = Color(1.0, 1.0, 1.0, 0.02)
 @export var ring_life_color: Color = Color(1.0, 1.0, 1.0, 0.32)
@@ -77,7 +88,10 @@ func label_at(screen_point: Vector2, text: String, font_size_px: int) -> void:
 ## its bright arc the [param life] left (0..1, clockwise from the top), [param text] above
 ## it, all at [param alpha] (0 hides it). Set every frame.
 func ring_at(center: Vector2, radius: float, life: float, alpha: float, text: String, text_size: int,
-		width: float) -> void:
+		width: float, flash: float = 0.0, subtext: String = "", subtext_size: int = 12) -> void:
+	_ring_flash = flash
+	_ring_subtext = subtext
+	_ring_subtext_size = maxi(subtext_size, 8)
 	_ring_center = center
 	_ring_radius = radius
 	_ring_life = clampf(life, 0.0, 1.0)
@@ -111,7 +125,8 @@ func _draw() -> void:
 	var tip: Vector2 = at + direction * arrow_size.x * 0.6
 	var back: Vector2 = at - direction * arrow_size.x * 0.4
 	var arrow := PackedVector2Array([tip, back + side * arrow_size.y * 0.5, back - side * arrow_size.y * 0.5])
-	draw_colored_polygon(arrow, color)
+	var tint: Color = _held_color()
+	draw_colored_polygon(arrow, tint)
 	# "Return to your body  42 m", beside the arrow toward the middle of the screen.
 	var words: String = hint_text + "  " if not hint_text.is_empty() else ""
 	var meters: String = "(%d m)" % roundi(_distance / maxf(pixels_per_meter, 1.0))
@@ -130,7 +145,12 @@ func _draw() -> void:
 		draw_string(_font, label_at, words, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, hint_color)
 	var meters_at := label_at + Vector2(words_width, 0.0)
 	draw_string_outline(_font, meters_at, meters, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 4, shadow)
-	draw_string(_font, meters_at, meters, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	draw_string(_font, meters_at, meters, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, tint)
+
+
+## The light blue turning grey as the dead hold on (see [member held_fade]).
+func _held_color() -> Color:
+	return color.lerp(ring_subtext_color, clampf(held_fade, 0.0, 1.0))
 
 
 ## The life ring and its words (see [method ring_at]).
@@ -142,15 +162,28 @@ func _draw_ring() -> void:
 	draw_circle(_ring_center, r, Color(ring_fill, ring_fill.a * a))
 	var points: int = maxi(16, ceili(r * 0.6))
 	var split: float = -PI * 0.5 + TAU * _ring_life
+	a *= 1.0 + _ring_flash * 1.6  # (the fill and the words stay as they are: see below)
 	if _ring_life > 0.0:
 		draw_arc(_ring_center, r, -PI * 0.5, split, points, Color(ring_life_color, ring_life_color.a * a), _ring_width, true)
 	if _ring_life < 1.0:
 		draw_arc(_ring_center, r, split, PI * 1.5, points, Color(ring_lost_color, ring_lost_color.a * a), _ring_width, true)
+	a = _ring_alpha
 	if _ring_text.is_empty():
 		return
+	# The words above the ring: the second line just over it, the first over that.
+	var base_y: float = -r - ring_text_gap
+	if not _ring_subtext.is_empty():
+		var sub_width: float = _font.get_string_size(_ring_subtext, HORIZONTAL_ALIGNMENT_LEFT, -1, _ring_subtext_size).x
+		var sub_at: Vector2 = (_ring_center + Vector2(-sub_width * 0.5, base_y)).round()
+		draw_string_outline(_font, sub_at, _ring_subtext, HORIZONTAL_ALIGNMENT_LEFT, -1, _ring_subtext_size, 4,
+			Color(label_outline, label_outline.a * a))
+		var sub_color: Color = _held_color()
+		draw_string(_font, sub_at, _ring_subtext, HORIZONTAL_ALIGNMENT_LEFT, -1, _ring_subtext_size,
+			Color(sub_color, sub_color.a * a))
+		base_y -= float(_ring_subtext_size) * 1.3 + 2.0
 	var width: float = _font.get_string_size(_ring_text, HORIZONTAL_ALIGNMENT_LEFT, -1, _ring_text_size).x
-	var at: Vector2 = (_ring_center + Vector2(-width * 0.5, -r - 10.0)).round()
-	draw_string_outline(_font, at, _ring_text, HORIZONTAL_ALIGNMENT_LEFT, -1, _ring_text_size, 4, Color(label_outline, label_outline.a * a))
+	var at: Vector2 = (_ring_center + Vector2(-width * 0.5, base_y)).round()
+	draw_string_outline(_font, at, _ring_text, HORIZONTAL_ALIGNMENT_LEFT, -1, _ring_text_size, 5, Color(label_outline, label_outline.a * a))
 	draw_string(_font, at, _ring_text, HORIZONTAL_ALIGNMENT_LEFT, -1, _ring_text_size, Color(label_color, label_color.a * a))
 
 

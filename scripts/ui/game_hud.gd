@@ -147,6 +147,7 @@ func set_only_title(on: bool) -> void:
 func bind(inventory: PlayerInventory) -> void:
 	_inventory = inventory
 	_hand.inventory = inventory
+	ItemSlot.cooldown_of = inventory.get_cooldown  # the cooldown cover on slots
 	inventory.equipment_changed.connect(_refresh_inventory)
 	inventory.backpack_changed.connect(_refresh_inventory)
 	_refresh_inventory()
