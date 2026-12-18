@@ -36,7 +36,7 @@
 [ext_resource type="AudioStream" uid="uid://da2cknmomrrbn" path="res://assets/audio/footsteps/footstep_grass_3.wav" id="34"]
 [ext_resource type="AudioStream" uid="uid://coso8afdwt6vk" path="res://assets/audio/footsteps/footstep_grass_4.wav" id="35"]
 [ext_resource type="AudioStream" uid="uid://fx2u756pib52" path="res://assets/audio/footsteps/footstep_grass_5.wav" id="36"]
-[ext_resource type="Script" path="res://scripts/world/weather_stage.gd" id="87_kf0hh"]
+[ext_resource type="Script" uid="uid://cjcag6opxgdvl" path="res://scripts/world/weather_stage.gd" id="87_kf0hh"]
 [ext_resource type="Script" uid="uid://bixaj4yphkv85" path="res://scripts/audio/combat_audio.gd" id="a1"]
 [ext_resource type="Script" uid="uid://btvuxbap0tprw" path="res://scripts/audio/music_director.gd" id="a2"]
 [ext_resource type="AudioStream" uid="uid://c71bpka6107ny" path="res://assets/audio/combat/sword_swing.wav" id="a3"]
@@ -115,11 +115,11 @@
 [ext_resource type="Script" uid="uid://c63jpqbbhgabe" path="res://scripts/world/rain.gd" id="srain"]
 [ext_resource type="Script" uid="uid://b2dngfasigoma" path="res://scripts/world/weather.gd" id="sweather"]
 [ext_resource type="Script" path="res://scripts/audio/weather_audio.gd" id="swxaudio"]
-[ext_resource type="Resource" path="res://resources/world/weather/clear.tres" id="wx_clear"]
-[ext_resource type="Resource" path="res://resources/world/weather/heavy_rain.tres" id="wx_heavy_rain"]
-[ext_resource type="Resource" path="res://resources/world/weather/light_rain.tres" id="wx_light_rain"]
-[ext_resource type="Resource" path="res://resources/world/weather/mostly_cloudy.tres" id="wx_mostly_cloudy"]
-[ext_resource type="Resource" path="res://resources/world/weather/partly_cloudy.tres" id="wx_partly_cloudy"]
+[ext_resource type="Resource" uid="uid://lg4bapqn75dl" path="res://resources/world/weather/clear.tres" id="wx_clear"]
+[ext_resource type="Resource" uid="uid://dwo7uqkv5aq8o" path="res://resources/world/weather/heavy_rain.tres" id="wx_heavy_rain"]
+[ext_resource type="Resource" uid="uid://dj6ma2cejxg7y" path="res://resources/world/weather/light_rain.tres" id="wx_light_rain"]
+[ext_resource type="Resource" uid="uid://caero4j4ofoid" path="res://resources/world/weather/mostly_cloudy.tres" id="wx_mostly_cloudy"]
+[ext_resource type="Resource" uid="uid://uqyex40dm1x1" path="res://resources/world/weather/partly_cloudy.tres" id="wx_partly_cloudy"]
 
 [sub_resource type="ShaderMaterial" id="sky"]
 shader = ExtResource("8")
@@ -131,9 +131,25 @@ shader_parameter/sun_visibility = 0.0
 shader_parameter/sun_radius = 46.0
 shader_parameter/overcast = 0.0
 shader_parameter/star_amount = 0.0
+shader_parameter/star_visibility = 1.0
 shader_parameter/flare_strength = 0.1
 shader_parameter/star_cell = 26.0
 shader_parameter/flicker_speed = 2.2
+shader_parameter/moon_position = Vector2(0.5, 0.2)
+shader_parameter/moon_visibility = 0.0
+shader_parameter/moon_color = Color(0.88, 0.91, 1, 1)
+shader_parameter/moon_radius = 30.0
+shader_parameter/moon_brightness = 1.2
+shader_parameter/moon_blur = 1.6
+shader_parameter/moon_angle = 0.0
+shader_parameter/moon_halo = 0.0
+shader_parameter/moon_diffuse = 0.0
+shader_parameter/moon_diffuse_radius = 230.0
+shader_parameter/moon_diffuse_brightness = 0.32
+shader_parameter/moon_halo_radius = 190.0
+shader_parameter/moon_halo_width = 16.0
+shader_parameter/moon_halo_brightness = 0.14
+shader_parameter/moon_glow = 0.22
 
 [sub_resource type="ShaderMaterial" id="flare"]
 shader = ExtResource("14")

@@ -2,7 +2,8 @@ class_name ItemTooltip
 extends PanelContainer
 ## An item's details beside the cursor: name, rarity, type, material, description, stats
 ## (damage, health restored) and worth in gold. Built once by the [GameHud] and refilled for each item. It can also show
-## a plain title and a dimmer line under it ([method show_text]: the time of day).
+## a plain title and a dimmer line under it ([method show_text]: the time of day), or an
+## eaten item's effect ([method show_effect]: name, description, heal over time, time left).
 
 ## Rarity line colors, by [enum ItemDefinition.Rarity].
 const RARITY_COLORS: Array[Color] = [Color(0.86, 0.85, 0.82), Color(0.35, 0.85, 0.3), Color(0.35, 0.6, 1.0),
@@ -27,6 +28,8 @@ var _material: Label
 var _description: Label
 var _stats: Label
 var _stats_gap: Control
+var _remaining: Label
+var _gaps: Array[Control] = []  # under the name lines, and under the description
 var _worth: Label
 var _each: Label
 var _count: int = 0
@@ -60,11 +63,14 @@ func setup(scale_factor: float) -> void:
 	_description.custom_minimum_size.x = text_width * _scale
 	for label: Label in [_name, _rarity, _type, _material]:
 		rows.add_child(label)
-	rows.add_child(_gap())
+	_gaps.assign([_gap(), _gap()])
+	rows.add_child(_gaps[0])
 	rows.add_child(_description)
-	rows.add_child(_gap())
+	rows.add_child(_gaps[1])
 	_stats = _label(11, false, DAMAGE_COLOR)
 	rows.add_child(_stats)
+	_remaining = _label(11, false, DIM_COLOR)
+	rows.add_child(_remaining)
 	_stats_gap = _gap()
 	rows.add_child(_stats_gap)
 	var worth := HBoxContainer.new()
@@ -103,13 +109,17 @@ func show_item(item: ItemDefinition, count: int = 1) -> void:
 		_description.text = item.description
 		_stats.text = "
 ".join(item.get_stat_lines())
-		_stats.add_theme_color_override(&"font_color", HEAL_COLOR if item.heal_amount > 0 else DAMAGE_COLOR)
+		_stats.add_theme_color_override(&"font_color",
+			HEAL_COLOR if item.heal_amount > 0 or item.heals_over_time() else DAMAGE_COLOR)
 		_worth.text = str(item.worth * count)
 		_each.text = "(%d each)" % item.worth
 		_each.visible = count > 1
 		_text_key = ""
+		_rarity.visible = true
 		for part: Control in _item_parts:
-			if part == _material:
+			if part == _remaining:
+				part.visible = false
+			elif part == _material:
 				part.visible = item.material != ItemDefinition.ItemMaterial.NONE
 			elif part == _stats or part == _stats_gap:
 				part.visible = not _stats.text.is_empty()
@@ -130,8 +140,30 @@ func show_text(title: String, line: String) -> void:
 		_name.text = title
 		_rarity.text = line
 		_rarity.add_theme_color_override(&"font_color", DIM_COLOR)
+		_rarity.visible = true
 		for part: Control in _item_parts:
 			part.visible = false
+		reset_size()
+	visible = true
+
+
+## An eaten [param item]'s effect: its name, description, heal over time, and
+## [param remaining] ("9 min 30 sec remaining") under it.
+func show_effect(item: ItemDefinition, remaining: String) -> void:
+	var key: String = "effect|%s|%s" % [item.resource_path, remaining]
+	if key != _text_key:
+		_text_key = key
+		_item = null
+		_count = 0
+		_name.text = item.display_name
+		_rarity.visible = false
+		_description.text = item.description
+		_stats.text = item.get_heal_over_time_line()
+		_stats.add_theme_color_override(&"font_color", HEAL_COLOR)
+		_remaining.text = remaining
+		for part: Control in _item_parts:
+			part.visible = part == _description or part == _stats or part == _remaining \
+				or part in _gaps
 		reset_size()
 	visible = true
 

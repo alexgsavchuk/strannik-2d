@@ -42,6 +42,7 @@ var _item_player: AudioStreamPlayer
 ## The region's name and area, top middle.
 var region_title: RegionTitle
 var _hidden_parts: Dictionary = {}  # CanvasItem -> was it visible (set_only_title)
+var _effects: Array = []  # the over-time effects shown (set_effects)
 
 
 func _ready() -> void:
@@ -115,6 +116,13 @@ func _process(_delta: float) -> void:
 		tooltip.show_text(minimap.day_night.get_period_name(), lines)
 		tooltip.place(mouse, get_viewport().get_visible_rect())
 		return
+	# An effect icon under the level bar: the item, its heal over time and the time left.
+	var effect_index: int = character_frame.effect_at(mouse) if not _hand.is_holding() else -1
+	if effect_index >= 0 and effect_index < _effects.size():
+		var effect: OverTimeEffects.Effect = _effects[effect_index]
+		tooltip.show_effect(effect.item, "%s remaining" % ItemDefinition.time_left_text(effect.left))
+		tooltip.place(mouse, get_viewport().get_visible_rect())
+		return
 	var slot: ItemSlot = _hovered_slot if is_instance_valid(_hovered_slot) else null
 	if slot == null or slot.stack == null or not slot.is_visible_in_tree() or _hand.is_holding():
 		tooltip.hide_item()
@@ -163,6 +171,12 @@ func announce(text: String, subtext: String = "", subtext_color: Color = Color(0
 ## Health bar: [param current] of [param maximum].
 func set_health(current: float, maximum: float, instant: bool = false) -> void:
 	character_frame.set_health(current, maximum, instant)
+
+
+## The over-time effects ([OverTimeEffects.Effect]) to show under the level bar.
+func set_effects(effects: Array) -> void:
+	_effects = effects
+	character_frame.set_effects(effects)
 
 
 ## XP bar: [param current] of [param needed] for the next level ([param instant]: no easing).

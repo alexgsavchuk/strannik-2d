@@ -9,6 +9,8 @@ extends HudPanel
 ## drains down a moment later; gained value first shows as a pale stretch that the fill
 ## then grows into. The top small circle can show the level (show_level; hidden since
 ## 2026-12-06). The big circle and the two other small circles are placeholders for now.
+## Under the level line, a row of small icons shows the food healing him over time, each
+## with its time left ("9m"; see [method set_effects]); [GameHud] shows their tooltips.
 
 ## Center (texture px) and font size of the level number in the small circle.
 @export var level_center: Vector2 = Vector2(30.0, 29.0)
@@ -33,6 +35,13 @@ extends HudPanel
 @export var move_delay: float = 0.35
 @export var move_rate: float = 0.32
 
+@export_group("Effects")
+## The first effect icon's top-left (texture px), each icon's size, and the gap between.
+@export var effects_origin: Vector2 = Vector2(141.0, 123.0)
+@export var effect_size: float = 26.0
+@export var effect_gap: float = 4.0
+@export var effect_font_size: int = 9
+
 @export_group("Text")
 ## Name above the health bar.
 @export var character_name: String = "Strannik"
@@ -55,6 +64,9 @@ var _health_label: Label
 var _level_label: Label
 var _xp_label: Label
 var _health := BarState.new()
+## The effect icons shown (TextureRect, each with its time Label as its child), in
+## the order of the effects last given to set_effects.
+var _effect_icons: Array[TextureRect] = []
 var _xp := BarState.new()
 
 
@@ -149,6 +161,47 @@ func set_xp(current: float, needed: float, instant: bool = false) -> void:
 	_xp.set_to(clampf(current / maxf(needed, 0.001), 0.0, 1.0), instant)
 	_xp_label.text = "%d / %d XP" % [roundi(current), roundi(needed)]
 	_bars.queue_redraw()
+
+
+## Shows an icon for each of [param effects] ([OverTimeEffects.Effect]) under the level
+## line, with its time left.
+func set_effects(effects: Array) -> void:
+	while _effect_icons.size() < effects.size():
+		var icon := TextureRect.new()
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_SCALE
+		icon.size = px(Vector2(effect_size, effect_size))
+		icon.position = px(effects_origin + Vector2((effect_size + effect_gap) * _effect_icons.size(), 0.0))
+		var time := make_label("", effect_font_size, true, Color(0.96, 0.95, 0.92))
+		time.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		time.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		time.size = icon.size + px(Vector2(1.0, 3.0))  # its corner a hair past the icon's
+		icon.add_child(time)
+		add_child(icon)
+		_effect_icons.append(icon)
+	for i: int in _effect_icons.size():
+		var icon: TextureRect = _effect_icons[i]
+		icon.visible = i < effects.size()
+		if not icon.visible:
+			continue
+		var effect: OverTimeEffects.Effect = effects[i]
+		icon.texture = effect.item.icon
+		var time: Label = icon.get_child(0)
+		var text: String = ItemDefinition.time_left_short(effect.left)
+		if time.text != text:
+			time.text = text
+
+
+## Which shown effect icon is under [param point] (screen px): its index, or -1.
+func effect_at(point: Vector2) -> int:
+	if not is_visible_in_tree():
+		return -1
+	for i: int in _effect_icons.size():
+		var icon: TextureRect = _effect_icons[i]
+		if icon.visible and icon.get_global_rect().has_point(point):
+			return i
+	return -1
 
 
 func _process(delta: float) -> void:

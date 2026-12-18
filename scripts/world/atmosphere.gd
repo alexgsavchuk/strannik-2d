@@ -1,6 +1,7 @@
 class_name Atmosphere
 extends Node
-## Draws the time of day: blends the sky, tints the world, moves and colors the sun.
+## Draws the time of day: blends the sky, tints the world, moves and colors the sun, and
+## by night moves the moon along the sun's path.
 
 @export var day_night: DayNight
 @export var cycle: SkyCycle
@@ -14,6 +15,20 @@ extends Node
 @export var flare: ColorRect
 ## Strength of the flare, the bokeh and the sun's rays.
 @export_range(0.0, 2.0) var flare_strength: float = 0.1
+## The moon's picture and colour (sky.gdshader draws it; its size, brightness and glow are
+## on the sky material).
+@export var moon_texture: Texture2D = preload("res://assets/sky/moon.png")
+@export var moon_color: Color = Color(0.88, 0.91, 1.0)
+## Chance a night has a halo round the moon (rolled at each sunset), and its strength then.
+@export_range(0.0, 1.0) var moon_halo_chance: float = 0.6
+@export var moon_halo_strength: Vector2 = Vector2(0.5, 1.0)
+## The moon's diffused glow (sky.gdshader moon_diffuse) in a clear sky and under full
+## cover (where it still shows through, the disk hidden); halved in a downpour.
+@export var moon_diffuse_clear: float = 0.2
+@export var moon_diffuse_cloudy: float = 1.0
+## How far (degrees) the moon turns its bottom toward the middle of the screen at the edges
+## of its path (none at the middle), as it would tracking across the sky.
+@export var moon_lean: float = 22.0
 
 @export_group("Weather")
 ## Optional: clouds hide the sun, and grey and darken the sky and the world.
@@ -37,12 +52,15 @@ var _sky_users: Array[ShaderMaterial] = []
 ## Average color of each sky background (texture -> Color), worked out once.
 var _averages: Dictionary = {}
 var _sky_color: Color = Color(0.5, 0.5, 0.55)
+var _halo: float = 0.0  # tonight's moon halo (0: none)
+var _was_night: bool = false
 
 
 func _ready() -> void:
 	# After the camera, so the light uses this frame's view.
 	process_priority = 100
 	add_sky_users([sky.material as ShaderMaterial, flare.material as ShaderMaterial])
+	_roll_halo()
 
 
 ## Registers materials that need the sky's colors, such as hazed background layers.
@@ -71,6 +89,20 @@ func _process(_delta: float) -> void:
 	var sun_shown: float = lerpf(1.0, overcast_sun, smoothstep(0.15, 0.8, cover))
 	var visibility: float = _sun_visibility(day_progress) * sun_shown
 	var sun_position: Vector2 = cycle.get_sun_position(day_progress)
+	# The moon: the sun's path over the night (0 at sunset, 1 at sunrise), fading like it
+	# below the horizon, and hidden by clouds as much.
+	var night_progress: float = progress - 1.0 if progress > 0.5 else progress + 1.0
+	var moon_visibility: float = _sun_visibility(night_progress) * sun_shown
+	var moon_up: float = _sun_visibility(night_progress)
+	var moon_position: Vector2 = cycle.get_sun_position(night_progress)
+	var moon_diffuse: float = moon_up * lerpf(moon_diffuse_clear, moon_diffuse_cloudy, smoothstep(0.2, 0.9, cover)) \
+		* (1.0 - 0.5 * rain)
+	var night: bool = progress >= 1.0
+	if night and not _was_night:
+		_roll_halo()  # each night has one or not
+	_was_night = night
+	# Stars: gone under clouds (from a little cover, none when mostly cloudy) and in rain.
+	var star_visibility: float = (1.0 - smoothstep(0.15, 0.7, cover)) * (1.0 - smoothstep(0.0, 0.4, rain))
 
 	var tint: Color = from.world_tint.lerp(to.world_tint, weight)
 	tint = _overcast_tint(tint, overcast, rain)
@@ -93,6 +125,14 @@ func _process(_delta: float) -> void:
 		&"sun_visibility": visibility,
 		&"world_tint": tint,
 		&"star_amount": lerpf(from.star_amount, to.star_amount, weight),
+		&"moon_position": moon_position,
+		&"moon_angle": deg_to_rad(moon_lean) * clampf((0.5 - moon_position.x) * 2.0, -1.0, 1.0),
+		&"moon_visibility": moon_visibility,
+		&"star_visibility": star_visibility,
+		&"moon_color": moon_color,
+		&"moon_texture": moon_texture,
+		&"moon_halo": _halo,
+		&"moon_diffuse": moon_diffuse,
 		&"flare_strength": flare_strength,
 		&"overcast": overcast,
 	}
@@ -101,6 +141,11 @@ func _process(_delta: float) -> void:
 		for parameter: StringName in parameters:
 			material.set_shader_parameter(parameter, parameters[parameter])
 	flare.visible = visibility > 0.0 and flare_strength > 0.0
+
+
+## Whether tonight has a moon halo, and how strong (moon_halo_chance, moon_halo_strength).
+func _roll_halo() -> void:
+	_halo = randf_range(moon_halo_strength.x, moon_halo_strength.y) if randf() < moon_halo_chance else 0.0
 
 
 ## The sky's overall color right now (its painted background, averaged, under the clouds).

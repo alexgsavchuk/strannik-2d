@@ -1,8 +1,13 @@
-[gd_resource type="Resource" script_class="WorldRegion" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="WorldRegion" load_steps=2 format=3 uid="uid://c7cf4hd5vnt6f"]
 
-[ext_resource type="Script" path="res://scripts/world/world_region.gd" id="1"]
+[ext_resource type="Script" uid="uid://b6be6jnl54n6" path="res://scripts/world/world_region.gd" id="1"]
 
 [resource]
 script = ExtResource("1")
 name = "Ashen Fields"
 area = "The Wild Field"
+tree_textures = Array[Texture2D]([])
+tree_share = 0.95
+tint = Color(0.96, 0.9, 0.84, 0.2)
+saturation = 0.5
+brightness = 0.95

@@ -5,7 +5,8 @@ extends Camera2D
 ## walks and further while he runs, in one seamless motion. Eases out a little while the
 ## target winds up a swing (its get_windup(), if it has one), and pops in and back out on a
 ## swing ([method zoom_pop]). Page Up/Down (built-in ui_page_up/ui_page_down)
-## scale all of that.
+## scale all of that. Tilts (rolls) ever so slightly the way the target moves: a little
+## walking, more running.
 ##
 ## Follows the target's drawn position (its get_visual_position(), if it has one), so the
 ## target never jitters against the view and the world scrolls smoothly at any refresh
@@ -47,6 +48,13 @@ extends Camera2D
 @export var walk_speed: float = 205.0
 @export var run_speed: float = 430.0
 
+@export_group("Movement tilt")
+## Roll (degrees) at walk and at run speed, the way he moves (moving right, the view turns
+## clockwise; negative values turn it the other way). Eased in and out at tilt_sharpness (1/s).
+@export var walk_tilt: float = 0.12
+@export var run_tilt: float = 0.3
+@export var tilt_sharpness: float = 2.5
+
 @export_group("Combat zoom")
 ## Share of the zoom given up at a full wind-up (0.08 = 8% wider), and how quickly (1/s)
 ## the view eases out during the wind-up and back afterwards.
@@ -80,10 +88,16 @@ var _pop_elapsed: float = INF
 var _showcase: float = 0.0
 var _aim_reach: float = 0.0
 var _showcase_point: Vector2 = Vector2.ZERO
+var _tilt: float = 0.0  # degrees
+
+
+func _ready() -> void:
+	ignore_rotation = false  # the view rolls with the tilt
 
 
 func _process(delta: float) -> void:
 	_update_zoom(delta)
+	_update_tilt(delta)
 	if not get_tree().physics_interpolation:
 		_follow(delta)
 
@@ -151,6 +165,23 @@ func _update_zoom(delta: float) -> void:
 	var level: float = clampf(_user_zoom * _move_zoom * (1.0 + _combat_zoom(delta)) * (1.0 + showcase_zoom * _showcase)
 		* zoom_scale, min_zoom, max_zoom)
 	zoom = Vector2(level, level)
+
+
+## Rolls the view toward the target's movement: up to walk_tilt at walk speed, run_tilt
+## at run speed (its walk_speed and run_speed, if it has them).
+func _update_tilt(delta: float) -> void:
+	var goal: float = 0.0
+	if target != null:
+		var velocity: Variant = target.get(&"velocity")
+		var vx: float = (velocity as Vector2).x if velocity is Vector2 else 0.0
+		var walk: float = float(target.get(&"walk_speed")) if target.get(&"walk_speed") != null else walk_speed
+		var run: float = float(target.get(&"run_speed")) if target.get(&"run_speed") != null else run_speed
+		var speed: float = absf(vx)
+		var amount: float = lerpf(0.0, walk_tilt, smoothstep(0.0, walk, speed)) if speed < walk \
+			else lerpf(walk_tilt, run_tilt, clampf(inverse_lerp(walk, run, speed), 0.0, 1.0))
+		goal = signf(vx) * amount
+	_tilt = lerpf(_tilt, goal, 1.0 - exp(-tilt_sharpness * delta))
+	rotation = deg_to_rad(_tilt)
 
 
 ## Wind-up ease-out plus the swing pop, as a share of the zoom.

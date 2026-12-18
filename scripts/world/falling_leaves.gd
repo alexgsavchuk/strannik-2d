@@ -164,6 +164,7 @@ func _move(leaf: Dictionary, delta: float, force: float) -> void:
 		leaf.x = (hit.position as Vector2).x
 		leaf.y = (hit.position as Vector2).y + 1.0
 		leaf.landed = 0.0
+		sprite.z_index = _surface_z(hit.collider)  # lying on top of what it landed on
 		_pose(leaf, true)
 		return
 	leaf.x = to.x
@@ -191,6 +192,15 @@ func _surface_on(from: Vector2, to: Vector2, depth: int) -> Dictionary:
 			continue
 		return hit
 	return {}
+
+
+## The draw depth for a leaf lying on [param surface] (a ground, mesa or crate body): just
+## over that surface's tiles (a mesa's "stand_z"; the ground's GeneratedWorld.GROUND_Z),
+## so a leaf from a farther tree shows on a nearer mesa top, and one from a mesa tree on
+## the ground in front of it.
+static func _surface_z(surface: Object) -> int:
+	var stand_z: int = int(surface.get_meta(&"stand_z", 0)) if surface != null else 0
+	return (GeneratedWorld.GROUND_Z if stand_z == 0 else stand_z) + 1
 
 
 func _pose(leaf: Dictionary, flat: bool = false) -> void:

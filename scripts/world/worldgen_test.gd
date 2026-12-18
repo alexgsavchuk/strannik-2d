@@ -91,10 +91,6 @@ extends Node2D
 ## Levelling up: a gold lens flare on his chest this strong and big.
 @export_range(0.0, 1.0) var level_up_flare_intensity: float = 0.9
 @export var level_up_flare_color: Color = Color(1.0, 0.85, 0.5)
-## Out of combat the player heals regen_per_second HP a second (a whole HP at a time):
-## once no enemy has been after him, and he hasn't been hit or fought, for regen_delay s.
-@export var regen_per_second: float = 1.0
-@export var regen_delay: float = 5.0
 ## Gun smoke haze (a second BattleHaze, grey): each shot heats it like a blow of this
 ## strength, at the muzzle.
 @export var smoke_haze_tint: Color = Color(0.8, 0.8, 0.8)
@@ -125,6 +121,9 @@ extends Node2D
 ## blends with its neighbour's over this many m either side of their border: half and
 ## half at the border, all its own (tree_share) this far in; a few strays either way.
 @export var region_tree_blend: float = 20.0
+## Each region's colour grade (WorldRegion tint, saturation, brightness) blends into the
+## next one's over this many m either side of their border (half and half at it).
+@export var region_grade_blend: float = 30.0
 ## World px per meter (2026-12-08): the player is 1.73 m tall, a tile 0.64 m.
 @export var pixels_per_meter: float = 100.0
 ## Dead: how long (s) the body lies before the screen fades out, the fade, and the fade
@@ -235,9 +234,11 @@ var _reticle_layer: CanvasLayer
 var _ui_before_nav: Dictionary = {}  # the test HUD and others: were they shown
 var _bounds: Rect2 = Rect2()
 ## When (s, engine ticks) the player was last in combat (hit, fighting, or an enemy after
-## him), and the HP owed by the regeneration so far.
+## him): his blood starts fading after.
 var _last_combat: float = -1000.0
-var _regen: float = 0.0
+## Food he has eaten that heals over time (he has no other healing over time since
+## 2026-12-18: no regeneration out of combat).
+var _food_effects := OverTimeEffects.new()
 var _level_up: LevelUpEffect
 var _heal_glow: LevelUpEffect  # a heart collected: a red level-up glow, no screen hue
 ## Each looted thing's "+1 ..." lines still up: source -> Array of when (s) each is gone.
@@ -274,12 +275,21 @@ var _loot_nodes: Dictionary = {}  # loot key -> the bush or crate showing it now
 var _loot_full: Dictionary = {}  # loot key -> it still had something in it (for the check)
 var _loot_check: LootCheck
 var _falling_leaves: FallingLeaves
+var _wind_motes: WindMotes
+var _mountains: MountainBackdrop
 
 
 func _ready() -> void:
 	InputDefaults.ensure()
 	_wind.materials = _wind.materials + _world.get_mesa_plant_materials()
 	_atmosphere.add_sky_users(_world.get_hazed_materials())
+	# Far mountains: on the sky's layer, in front of the sky and behind the clouds.
+	_mountains = MountainBackdrop.new()
+	_mountains.name = "Mountains"
+	_mountains.camera = _camera
+	$Background.add_child(_mountains)
+	$Background.move_child(_mountains, $Background/Sky.get_index() + 1)
+	_atmosphere.add_sky_users([_mountains.get_sky_material()])
 	_player.fell_out_of_world.connect(_respawn)
 	_npcs.npc_died.connect(_on_npc_died)
 	_npcs.npc_decapitated.connect(_on_npc_decapitated)
@@ -398,6 +408,13 @@ func _ready() -> void:
 	_falling_leaves.name = "FallingLeaves"
 	_falling_leaves.wind = _wind
 	add_child(_falling_leaves)
+	_wind.set_weather(get_node_or_null(^"Weather") as Weather)  # wind strength and gusts by the weather
+	_wind_motes = WindMotes.new()
+	_wind_motes.name = "WindMotes"
+	_wind_motes.wind = _wind
+	_wind_motes.camera = _camera
+	_wind_motes.world_tint = get_node_or_null(^"WorldTint") as CanvasModulate
+	$WeatherFront.add_child(_wind_motes)  # over the world, under the HUD
 	_loot_check = LootCheck.new()
 	_loot_check.name = "LootCheck"
 	add_child(_loot_check)
@@ -481,8 +498,9 @@ func _on_interacted(target: Node2D) -> void:
 		_loot_nodes[key] = target
 		contents.changed.connect(_mark_loot.bind(key))
 		_mark_loot(key)
-	# Nothing in it: clicking does nothing (no empty panel); its tooltip says "(Empty)".
+	# Nothing in it: no empty panel (its tooltip says "(Empty)"); a grey X pops over it.
 	if (_loot[key] as Inventory).is_empty() and not showing:
+		_loot_check.play_empty(_loot_check_spot(target))
 		return
 	_game_hud.toggle_loot(str(target.get_meta(&"interact_name", "")), target, _player, _loot[key])
 	_hover.set_selected(target if _game_hud.loot.is_open() else null, _game_hud.loot)
@@ -765,21 +783,20 @@ func _now() -> float:
 	return Time.get_ticks_msec() / 1000.0
 
 
-## Out of combat (see regen_per_second), health comes back a whole HP at a time.
+## Keeps his blood from fading while in combat, and heals him by the food he has eaten
+## (OverTimeEffects, a whole HP at a time), in combat or not.
 func _regenerate(delta: float) -> void:
 	var combat: PlayerCombat = _player.get_node_or_null(^"Combat") as PlayerCombat
 	if combat != null and combat.is_fighting():
 		_last_combat = _now()
 	if _now() - _last_combat < 1.0:
 		_player_blood.keep()  # his blood only starts fading once he is out of combat
-	if _player.is_dead() or _player.health >= _player.max_health or _now() - _last_combat < regen_delay:
-		_regen = 0.0
+	if _player.is_dead():
 		return
-	_regen += regen_per_second * delta
-	if _regen >= 1.0:
-		var whole: float = floorf(_regen)
-		_regen -= whole
-		_player.heal(whole)
+	var due: float = _food_effects.step(delta, _player.health < _player.max_health)
+	if due > 0.0:
+		_player.heal(due)
+	_game_hud.set_effects(_food_effects.effects)
 
 
 func _on_npc_swing_started(npc: NpcController, heavy: bool) -> void:
@@ -804,6 +821,7 @@ func _respawn() -> void:
 	else:
 		_player.spawn_at(_spawn_point)
 	_camera.snap_to_target()
+	_mountains.reset_parallax()  # the mountains' height is measured from here
 
 
 # --- The endless world ---------------------------------------------------------------
@@ -858,6 +876,7 @@ func _process(_delta: float) -> void:
 	_camera.offset = _nav.get_view_jitter()  # Nav: shaking while the dead hold him
 	# Nav: the music slows and deepens as he is dragged toward being lost.
 	_music.set_pitch(lerpf(nav_doom_pitch, 1.0, _nav.get_life()) if _nav.active else 1.0)
+	_update_region_grade(_focus().x)
 	if _nav.active:
 		_game_hud.region_title.show_region(null, false)  # no title at the top in Nav (announced on the way in)
 	else:
@@ -870,6 +889,27 @@ func _region_at(x: float) -> WorldRegion:
 	if regions.is_empty():
 		return null
 	return regions[posmod(_region_index_at((x - _spawn_point.x) / pixels_per_meter), regions.size())]
+
+
+## Sets the colour filter's region grade (color_filter.gdshader) for world x [param x]:
+## its region's (WorldRegion tint, saturation, brightness), blended with the neighbour's
+## within region_grade_blend m of their border.
+func _update_region_grade(x: float) -> void:
+	var filter: CanvasItem = _atmosphere.color_filter
+	if filter == null or not filter.material is ShaderMaterial or regions.is_empty() or not _spawn_known:
+		return
+	var meters: float = (x - _spawn_point.x) / pixels_per_meter
+	var index: int = _region_index_at(meters)
+	var from_start: float = meters - _region_start(index)
+	var to_end: float = _region_start(index + 1) - meters
+	var inside: float = minf(from_start, to_end)
+	var other: float = 0.5 - 0.5 * smoothstep(0.0, maxf(region_grade_blend, 0.001), inside)
+	var here: WorldRegion = regions[posmod(index, regions.size())]
+	var next: WorldRegion = regions[posmod(index + (-1 if from_start < to_end else 1), regions.size())]
+	var material := filter.material as ShaderMaterial
+	material.set_shader_parameter(&"region_tint", here.tint.lerp(next.tint, other))
+	material.set_shader_parameter(&"region_saturation", lerpf(here.saturation, next.saturation, other))
+	material.set_shader_parameter(&"region_brightness", lerpf(here.brightness, next.brightness, other))
 
 
 ## Which region (its index: 0 around the spawn point, negative to the west) [param meters]
@@ -916,6 +956,8 @@ func _region_start(index: int) -> float:
 ## Dead: the body lies a moment, the screen fades to black, and his soul wakes in Nav at
 ## the start of the region he died in (see _enter_nav). It has to fly back to the body.
 func _on_player_died() -> void:
+	_food_effects.clear()  # what he ate is lost with his life
+	_game_hud.set_effects(_food_effects.effects)
 	var soul: Dictionary = GhostBody.capture(_player.rig)
 	# What he held falls from his hands as an enemy's does (only the look: his belt and
 	# backpack keep everything; he draws again once back on his feet).
@@ -1229,9 +1271,10 @@ func _leave_nav() -> void:
 	_camera.target = _player
 
 
-## Shows (and runs) or hides (and pauses) the living: NPCs and pickups.
+## Shows (and runs) or hides (and pauses) the living: NPCs and pickups (and the falling
+## leaves and wind motes).
 func _set_living_shown(shown: bool) -> void:
-	for node: Node2D in [_npcs, _pickups, _falling_leaves]:
+	for node: Node2D in [_npcs, _pickups, _falling_leaves, _wind_motes]:
 		node.visible = shown
 		node.process_mode = Node.PROCESS_MODE_INHERIT if shown else Node.PROCESS_MODE_DISABLED
 	# His body: Nav shows a glowing copy of it, without what he held; the real one hides.
@@ -1670,14 +1713,18 @@ func _coin_flare(at: Vector2) -> void:
 			coin_flare_size * randf_range(0.75, 1.25), PI)
 
 
-## The player swallowed food: its heal_amount in health (not past max), "+N HP" over his
-## mouth and the heart's red glow on him, like a heart pickup.
 func _on_player_bit(mouth: Vector2, facing: int) -> void:
 	_impacts.spit(mouth, facing, _player.z_index)
 
 
+## The player swallowed food: its heal over time starts (OverTimeEffects), and its
+## heal_amount in health at once (not past max), "+N HP" from his middle and the heart's
+## red glow on him, like a heart pickup.
 func _on_player_ate(item: ItemDefinition, mouth: Vector2) -> void:
-	if item.heal_amount <= 0 or _player.is_dead():
+	if _player.is_dead():
+		return
+	_food_effects.add(item)
+	if item.heal_amount <= 0:
 		return
 	var before: float = _player.health
 	_player.heal(float(item.heal_amount))

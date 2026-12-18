@@ -1,12 +1,16 @@
 class_name LootCheck
 extends Node2D
 ## "Looted": a green check pops up over a bush or crate the player has just emptied, a soft
-## green glow swelling behind it, then both rise a little and fade. A UI element: drawn on
+## green glow swelling behind it, then both rise a little and fade. "Empty": the same pop
+## with a grey X ([method play_empty]) when the player tries to loot one with nothing in it. A UI element: drawn on
 ## its own screen-space canvas layer (over the night's tint and the weather, a fixed size on
 ## screen), placed each frame over the world spot it marks. A small pool of reusable pops
 ## (several can show at once); [method play] starts one.
 
 @export var check_texture: Texture2D = preload("res://assets/ui/loot_check.png")
+## The "empty" X and its glow's colour.
+@export var empty_texture: Texture2D = preload("res://assets/ui/loot_empty.png")
+@export var empty_glow_color: Color = Color(0.75, 0.75, 0.8)
 ## The check's size on screen (scale of the texture).
 @export var check_scale: float = 1.1
 ## The pop: seconds growing in (overshooting to pop_overshoot), lingering, vanishing.
@@ -90,8 +94,19 @@ static func optical_center(texture: Texture2D) -> Vector2:
 
 ## Pops a check at [param at] (global world px): the middle of the check.
 func play(at: Vector2) -> void:
+	_start(at, check_texture, glow_color)
+
+
+## Pops the "empty" X at [param at] (global world px).
+func play_empty(at: Vector2) -> void:
+	_start(at, empty_texture, empty_glow_color)
+
+
+func _start(at: Vector2, texture: Texture2D, color: Color) -> void:
 	var pop: Dictionary = _pops[_next]
 	_next = (_next + 1) % POOL_SIZE
+	(pop.check as Sprite2D).texture = texture
+	(pop.glow as Sprite2D).modulate = color
 	pop.age = 0.0
 	pop.from = at
 	(pop.root as Node2D).visible = true

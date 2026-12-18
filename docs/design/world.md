@@ -10,6 +10,7 @@ Setting and eras: `story.md`.
 
 - **Handcrafted hubs and landmarks** (villages, monasteries, factories, major shrines, boss arenas) stitched together by **generated regions** between them.
 - Regions are organized by biome (e.g. forest, swamp, villages, industrial zones, caves).
+- **Region look** (decided 2026-12-18): each region has its own colour grade over the landscape (tint, saturation, brightness), blending into the next near their border, e.g. a sickly yellow-green pallor in the bog (Rotten Mire), cold blue-grey on Crow Ridge, ash grey in the Ashen Fields, warm amber in Mill Hollow. Regions may also have their own trees (Birch Hollow's birches).
 - Goal: **seamless travel** with no loading screens, loaded in chunks as the player moves.
 - **Semi-randomly generated:** generated regions vary terrain, encounter placement, loot and minor points of interest; hubs and landmarks stay the same every time.
 - **Vertical as well as horizontal** (decided 2026-12-01): the world goes down into caves and mines and up into towers and castles, not only left-right. Chunks stream in both directions.
@@ -34,7 +35,7 @@ Setting and eras: `story.md`.
 - **Atmospheric 2D lighting:** darkness is a real presence; light comes from lanterns, torches, fires, windows, muzzle flashes, explosions, glowing loot and god omens. Characters and props cast shadows from nearby lights.
 - **Day/night cycle** (decided 2026-12-01): **day lasts 10 minutes and night 6 minutes** of real time (16-minute cycle; tuning values, not hard-coded), with dawn and dusk transitions between them.
   - Sunrise is 05:00 and sunset 20:00; dawn and dusk last 90 seconds each, within the 10-minute day (placeholder tuning values).
-  - **For now, night changes only lighting and ambience (stars).** Fireflies were tried and removed for now (2026-12-02).
+  - **For now, night changes only lighting and ambience (stars and the moon).** Fireflies were tried and removed for now (2026-12-02).
   - **Music and owls** (decided 2026-12-05): Overclear Woodland plays by day and Night over the Steppe by night, crossfading at the change; a track that fades out resumes where it left off. At night, as sunset turns into night (decided 2026-12-06), an owl hoots and then every 25–55 s, with a light echo, combat or not (decided 2026-12-06, replacing "soon after nightfall, not during combat"); crickets chirp now and then in the dark, a few seconds at a time, fading in and out (not during combat) (decided 2026-12-06). Combat music (Blood of the Earth) starts at a random point in the track when a fight starts (a hit on an enemy) and fades back into the day/night track 3 s after the fight ends (4 s after the last hit or swing), over about 5 s, easing in and out (decided 2026-12-06, replacing "over about 2 s").
   - **Built to extend:** the cycle should broadcast the time of day (e.g. a "night started" signal and a current phase) so other systems can react later without changing it. Planned night changes:
     - different creatures and mobs spawning at night;
@@ -42,6 +43,8 @@ Setting and eras: `story.md`.
     - god ties: Dazhbog favors daylight; night creatures and Morana's minions roam at night (see `factions.md`).
 
 - **Sun** (decided 2026-12-02): the sun always has a soft glow and aura, with no crisp edge, at every time of day.
+- **Moon and stars** (decided 2026-12-18): a moon crosses the night sky along the sun's path (rising at dusk, setting at dawn), drawn from the user's painted moon (a face in it) with a soft, cool glow. Clouds hide the moon like the sun, and hide the stars (none from mostly cloudy or in rain); no stars show around the moon.
+- **Wind** (decided 2026-12-18): its strength comes from the weather (calm when clear, strong in heavy rain), gusting around it, and it may turn around when the weather changes. It sways trees and bushes, drives the clouds, rain and falling leaves, and in a stronger wind (above 0.2) faint bokeh motes blow across the screen, more of them the stronger it is.
 - **Camera look** (decided 2026-12-02): two prominent vignettes and a slight desaturation over the world give it a grittier, less colorful look; the HUD keeps full color. Distant layers fade only slightly toward the sky color, and the sun's lens flare and bokeh stay very low-key, with its rays behind the sun disk. A subtle film grain covers the whole picture (not the HUD) for a grittier look (decided 2026-12-02). For now the desaturation and grain strengths are on test sliders, from off to maximum, while the look is tuned; both default to 20%.
 
 **TBD:** Whether the player can sleep/skip time; whether the cycle continues underground (and how caves are lit); whether light sources the player carries (a lantern?) matter for gameplay.
@@ -54,7 +57,7 @@ Ideas to explore (**TBD**):
 - **Growth:** plants and forests regrow over cleared or burned land; villages rebuild; favored gods make their domains flourish.
 - **Decay:** pollution spreads from industrial zones, poisoning water and land; corpses, gibs and ruins rot over time; angered gods blight their domains.
 - **Unpredictability:** random events (storms, spirit sightings, raids, a god's omen), wandering creatures, weather and day/night that change how areas play.
-- **Foliage reacts** (decided 2026-12-02): bushes wobble when walked or run through.
+- **Foliage reacts** (decided 2026-12-02): bushes wobble when walked or run through. Leaves fall from trees and drift down on the wind, lying on top of whatever they land on, mesa tops included (decided 2026-12-18).
 - **Player impact:** the player's choices (gods served or destroyed, Church standing, industry helped or sabotaged) visibly change regions over time.
 
 **Constraint:** world state that changes over time has to be saved per chunk and survive chunk streaming. Plan the save format with that in mind.

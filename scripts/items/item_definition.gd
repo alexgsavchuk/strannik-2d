@@ -50,8 +50,12 @@ const TYPE_SLOTS: Dictionary = {
 
 @export_group("Use")
 ## Food (and other consumables later) is used up: double click it (backpack or quick belt)
-## or press its quick belt key. Eating it heals heal_amount health.
+## or press its quick belt key. Eating it heals heal_amount health at once...
 @export var heal_amount: int = 0
+## ...and heal_per_second health a second for heal_duration s after (0: none). Eating
+## another of it starts its time over; different foods' heals add up.
+@export var heal_per_second: float = 0.0
+@export var heal_duration: float = 0.0
 ## Seconds before it (or anything sharing its cooldown_group) can be used again.
 @export var use_cooldown: float = 0.0
 ## Items with the same group share one cooldown (empty: its own).
@@ -102,8 +106,46 @@ func get_stat_lines() -> PackedStringArray:
 		var gun: Gun = hand_item
 		lines.append("%s damage" % _damage_range(gun.base_damage, gun.base_damage, gun.damage_variance))
 	if heal_amount > 0:
-		lines.append("Restores %d health" % heal_amount)
+		lines.append("+%d health instantly" % heal_amount)
+	if heals_over_time():
+		lines.append(get_heal_over_time_line())
 	return lines
+
+
+## Heals over time once eaten (heal_per_second for heal_duration).
+func heals_over_time() -> bool:
+	return heal_per_second > 0.0 and heal_duration > 0.0
+
+
+## "1 health/sec for 10 mins".
+func get_heal_over_time_line() -> String:
+	var rate: String = str(roundi(heal_per_second)) if is_equal_approx(heal_per_second, roundf(heal_per_second)) \
+		else String.num(heal_per_second, 2)
+	return "%s health/sec for %s" % [rate, duration_text(heal_duration)]
+
+
+## A length of time in its largest unit: "10 mins", "1 min", "45 secs", "90 secs".
+static func duration_text(seconds: float) -> String:
+	var s: int = roundi(seconds)
+	if s >= 60 and s % 60 == 0:
+		return "%d min%s" % [s / 60, "" if s == 60 else "s"]
+	return "%d sec%s" % [s, "" if s == 1 else "s"]
+
+
+## Time left, for an effect's tooltip: "9 min 30 sec", "9 min", "45 sec".
+static func time_left_text(seconds: float) -> String:
+	var s: int = ceili(seconds)
+	var m: int = s / 60
+	s %= 60
+	if m > 0 and s > 0:
+		return "%d min %d sec" % [m, s]
+	return "%d min" % m if m > 0 else "%d sec" % s
+
+
+## Time left, short, for an effect's icon: "9m" (whole minutes left), under a minute "45s".
+static func time_left_short(seconds: float) -> String:
+	var s: int = ceili(seconds)
+	return "%dm" % (s / 60) if s >= 60 else "%ds" % s
 
 
 ## "9–11" for damage from [param low] to [param high] before a ±[param variance] roll,

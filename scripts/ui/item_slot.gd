@@ -47,6 +47,8 @@ var _scale: float = 1.0
 var _row: bool = false
 var _hovered: bool = false
 var _count: Label
+## Small text in the bottom-right corner (a gun's ammo on the quick belt; see set_note).
+var _note: Label
 var _name: Label
 var _type: Label
 var _cooldown: float = 0.0
@@ -66,6 +68,14 @@ func setup(panel: HudPanel, slot_kind: Kind, row: bool = false, row_width: float
 	_count.add_theme_constant_override(&"outline_size", maxi(roundi(3.0 * _scale), 1))
 	_count.position = Vector2(3.0, 0.0) * _scale + (Vector2(0.0, 1.0) * _scale if row else Vector2.ZERO)
 	add_child(_count)
+	_note = panel.make_label("", 8, true)
+	_note.add_theme_color_override(&"font_outline_color", Color.BLACK)
+	_note.add_theme_constant_override(&"outline_size", maxi(roundi(3.0 * _scale), 1))
+	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_note.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_note.position = Vector2.ZERO
+	_note.size = Vector2(ICON - 3.0, ICON) * _scale
+	add_child(_note)
 	if row:
 		_name = panel.make_label("", 12, true)
 		_name.position = Vector2(ICON + 8.0, 4.0) * _scale
@@ -87,6 +97,12 @@ func set_stack(value: ItemStack) -> void:
 		_type.text = item.get_type_line() if item != null else ""
 	update_cursor()
 	queue_redraw()
+
+
+## Small text in the bottom-right corner, in [param color] (empty: none).
+func set_note(text: String, color: Color = Color(0.92, 0.89, 0.82)) -> void:
+	_note.text = text
+	_note.add_theme_color_override(&"font_color", color)
 
 
 ## Pointing hand over an item, grabbing hand while one is held.

@@ -7,6 +7,7 @@ Item data, inventories and the player's worn items. The HUD side is in `hud.md`.
 | File | What |
 |---|---|
 | `scripts/items/item_definition.gd` | `ItemDefinition` (Resource): one kind of item |
+| `scripts/items/over_time_effects.gd` | `OverTimeEffects`: the player's running heal-over-time effects from food (see `characters.md`, "Health and death") |
 | `scripts/items/item_stack.gd` | `ItemStack`: an item and a count, in one slot |
 | `scripts/items/inventory.gd` | `Inventory`: fixed slots of stacks (backpack, loot contents) |
 | `scripts/items/item_amount.gd` | `ItemAmount` (Resource): an item and a count, for starting items and loot tables |
@@ -31,13 +32,14 @@ Item data, inventories and the player's worn items. The HUD side is in `hud.md`.
 | `gear` | `GearDefinition` drawn on the rig when worn (none: nothing shows) |
 | `bag_slots` | Backpack slots it gives when worn on the back |
 | `hand_item` | What it is in the hand (`HandItem`: `MeleeWeapon`, `Shield`, `Gun`); an item with one goes on the quick belt (see `combat.md`) |
-| `heal_amount` | Use group (since 2026-12-16): health eating it restores (berries 10) |
+| `heal_amount` | Use group (since 2026-12-16): health eating it restores at once (berries 10) |
+| `heal_per_second`, `heal_duration` | Use group (since 2026-12-18): then this much health a second for this long (berries 1 for 600 s); 0: none. `heals_over_time()` |
 | `use_cooldown` | Seconds before it, or anything in its `cooldown_group`, can be used again (berries 4) |
 | `cooldown_group` | Items sharing a cooldown (empty: its own; both berries `&"food"`, so eating one puts all food on cooldown) |
 | `bush_textures` | Forage group (since 2026-12-16): sprites drawn on a bush bearing it (one picked per bush; see `world_generation.md`, "Berries on bushes") |
 | `held_texture`, `held_scale` | The sprite in the hand while it is eaten, and its size (berries: `assets/items/held/*_held.png`, cut from the user's art, at 1.3 so the bunch shows around the fist) |
 
-- **Stat lines** (since 2026-12-16): `get_stat_lines()` for the tooltip: a `MeleeWeapon`'s "9–11 damage" (a quick swing: `base_damage × quick_damage_scale`; charged damage isn't shown), a `Gun`'s "16–20 damage" (a shot), each ± its `damage_variance` and rounded as hits are; a food's "Restores N health" (its cooldown isn't shown). Worked out from the data, so they follow any change to it.
+- **Stat lines** (since 2026-12-16): `get_stat_lines()` for the tooltip: a `MeleeWeapon`'s "9–11 damage" (a quick swing: `base_damage × quick_damage_scale`; charged damage isn't shown), a `Gun`'s "16–20 damage" (a shot), each ± its `damage_variance` and rounded as hits are; a food's "+N health instantly" ("Restores N health" until 2026-12-18) and, on its own line, "1 health/sec for 10 mins" (`get_heal_over_time_line()`: whole rates without decimals, the length by `duration_text`: whole minutes as "N min(s)", else "N sec(s)"); its cooldown isn't shown. `time_left_text` ("9 min 30 sec", rounded up) and `time_left_short` ("9m" whole minutes, under a minute "45s") are for the effect icons. Worked out from the data, so they follow any change to it.
 - **Consumables** (since 2026-12-16): `is_consumable()` (type FOOD); `cooldown_key()` (the group, or the item). `PlayerInventory.fits_belt` takes them, so food goes on the quick belt.
 
 - **Where a type is worn:** `TYPE_SLOTS` maps each type to its equipment slots: back, waist, head, face, neck, shoulders, chest, hands, legs, feet, trinket, and ring_1 / ring_2 for rings. Treasure and ammo can't be worn.

@@ -1,12 +1,12 @@
-[gd_resource type="Resource" script_class="ItemDefinition" load_steps=8 format=3]
+[gd_resource type="Resource" script_class="ItemDefinition" load_steps=8 format=3 uid="uid://ivpn1tj05s8j"]
 
-[ext_resource type="Script" path="res://scripts/items/item_definition.gd" id="1"]
-[ext_resource type="Texture2D" path="res://assets/world/bush_berries/red_1.png" id="1_oy83l"]
-[ext_resource type="Texture2D" path="res://assets/items/icons/cranberries.png" id="2"]
-[ext_resource type="Texture2D" path="res://assets/world/bush_berries/red_2.png" id="2_weitp"]
-[ext_resource type="Texture2D" path="res://assets/items/held/cranberries_held.png" id="3"]
-[ext_resource type="Texture2D" path="res://assets/world/bush_berries/red_3.png" id="3_1btny"]
-[ext_resource type="Texture2D" path="res://assets/world/bush_berries/red_4.png" id="4_yovo6"]
+[ext_resource type="Script" uid="uid://yy4uqdqskfyk" path="res://scripts/items/item_definition.gd" id="1"]
+[ext_resource type="Texture2D" uid="uid://c7w6rhqm5u1ea" path="res://assets/world/bush_berries/red_1.png" id="1_oy83l"]
+[ext_resource type="Texture2D" uid="uid://7denf0l7eca0" path="res://assets/items/icons/cranberries.png" id="2"]
+[ext_resource type="Texture2D" uid="uid://bx330taioxp5f" path="res://assets/world/bush_berries/red_2.png" id="2_weitp"]
+[ext_resource type="Texture2D" uid="uid://dvqrcq8t7ewnp" path="res://assets/items/held/cranberries_held.png" id="3"]
+[ext_resource type="Texture2D" uid="uid://bintx6xoojeuu" path="res://assets/world/bush_berries/red_3.png" id="3_1btny"]
+[ext_resource type="Texture2D" uid="uid://dvg3tsn4ulx1c" path="res://assets/world/bush_berries/red_4.png" id="4_yovo6"]
 
 [resource]
 script = ExtResource("1")
@@ -22,6 +22,8 @@ max_stack = 20
 icon = ExtResource("2")
 bag_slots = 0
 heal_amount = 10
+heal_per_second = 1.0
+heal_duration = 600.0
 use_cooldown = 4.0
 cooldown_group = &"food"
 held_texture = ExtResource("3")

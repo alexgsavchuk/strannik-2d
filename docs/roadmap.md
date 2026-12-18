@@ -40,6 +40,7 @@ Prove it's fun:
 - [ ] Two or three enemy types with a simple state machine (start with Stalkers: gunners and sword-wielders)
 - [ ] Health, damage, death and respawn (with gore: blood that sticks to surfaces, gibs, dismemberment + gore toggle)
   - _Progress note (2026-12-05): melee hits bleed: blood drops, a brief splat, stains on the ground and walls that dry and fade, a red haze over heavy fighting, enemies bloodier as they lose health, the player bloodier the more he fights (fading out of combat). No gibs, dismemberment effects or gore toggle yet (`tech/gore.md`)._
+  - _Progress note (2026-12-18): no regeneration; the player heals from food over time (berries: +10, then 1/s for 10 min, shown under the level bar), hearts and level-ups (`tech/characters.md`)._
 - [ ] Hit feedback: flash, damage numbers, screen shake + zoom punch
 - [ ] Loot drops from a data-driven loot table (2–3 rarities), including one visible gear piece
 - [ ] One small handcrafted level with parallax layers, atmospheric lighting and a day/night cycle

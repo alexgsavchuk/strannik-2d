@@ -391,12 +391,15 @@ func _sway_with(sprite: Sprite2D, plant: Sprite2D) -> void:
 func _update_sway_stains() -> void:
 	for i: int in range(_sway_stains.size() - 1, -1, -1):
 		var stain: Dictionary = _sway_stains[i]
-		var sprite: Sprite2D = stain.sprite
-		var plant: Sprite2D = stain.plant
-		# Gone with its plant, or reused (the pool gave it the plain material back).
-		if not is_instance_valid(sprite) or not is_instance_valid(plant) or sprite.material != stain.material:
+		# Gone with its plant (a segment unloaded frees both), or reused (the pool gave it
+		# the plain material back). Checked untyped first: a freed object can't go into a
+		# typed variable.
+		if not is_instance_valid(stain.sprite) or not is_instance_valid(stain.plant) \
+				or (stain.sprite as Sprite2D).material != stain.material:
 			_sway_stains.remove_at(i)
 			continue
+		var sprite: Sprite2D = stain.sprite
+		var plant: Sprite2D = stain.plant
 		if not sprite.visible:
 			continue
 		var source := plant.material as ShaderMaterial

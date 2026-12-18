@@ -1,10 +1,12 @@
-[gd_resource type="Resource" script_class="WeatherStage" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="WeatherStage" load_steps=2 format=3 uid="uid://caero4j4ofoid"]
 
-[ext_resource type="Script" path="res://scripts/world/weather_stage.gd" id="1"]
+[ext_resource type="Script" uid="uid://cjcag6opxgdvl" path="res://scripts/world/weather_stage.gd" id="1"]
 
 [resource]
 script = ExtResource("1")
 display_name = "Mostly cloudy"
 cover = 0.7
 rain = 0.0
+wind = 0.45
+gusts = 0.15
 duration = Vector2(15, 30)

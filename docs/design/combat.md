@@ -9,6 +9,7 @@ _Ported from the 3D project (`strannik-2`) on 2026-12-01 and adapted for 2D. The
 - **Side-scrolling** view of a single play plane, with parallax layers in front and behind (see `overview.md`, 2.5D).
 - The camera follows the player with some **look-ahead toward the cursor**, so the player sees more in the direction they aim. **TBD:** how far; whether a hold-to-look-further key exists.
 - **Movement zoom** (decided 2026-12-02): the camera slowly zooms in while the player stands still, zooms out a little when walking and more when running.
+- **Movement tilt** (decided 2026-12-18): the view tilts very slightly toward the way the player moves, barely noticeable, a little more when running.
 - **Melee zoom** (decided 2026-12-02): the camera eases out slowly during a melee wind-up and pops (a quick zoom in and back out, no shake) on the swing; heavy swings pop harder.
 - **Foreground occluders:** foreground parallax layers that would hide the player fade to semi-transparent (carried over from the 3D rule that props blocking the view fade).
 
@@ -96,6 +97,8 @@ Every shot and hit should feel heavy and consequential.
 **Candidate techniques (TBD):** hit-stop (a few frames' freeze on big hits), stronger recoil and weapon kick, enemy stagger animations (flinch is decided, above), gear knocked off by hits, impact sounds layered by surface, screen-edge effects at low health.
 
 ## 8. Health & death
+
+**Healing** (decided 2026-12-18; replaces regenerating out of combat, 2026-12-09): health doesn't come back by itself. The player heals only from food and other over-time consumables, crystal hearts and level-ups. Berries heal +10 at once, then 1 health a second for 10 minutes; eating the same food again restarts its time, and different foods' heals add up. While one is working, its icon shows under the level bar with the time left ("9m"), and its tooltip gives the name, description, heal over time and time remaining. Death ends them.
 
 The player has health and dies. **Death leads to Nav** (decided 2026-12-14; replaces respawning at the start point): his soul wakes in Nav, a ghostly version of the world, at the start of the region he died in, and flies back to his body. Reaching it, he gets up where he fell with full health, keeping his level, XP and items. The souls of the enemies he killed since his last crossing hunt him there, grab his feet and drag him down; he breaks free by tapping Space (at most five souls count against him, decided 2026-12-15). Dragged all the way down, he is **lost**: the run ends and a new world starts after "Press any key to start over." Details of the look and feel are in `decisions.md` (2026-12-14 and 2026-12-15) and `docs/tech/nav.md`. **TBD:** whether a lost run should cost less than a full restart once the game has saves and hubs.
 

@@ -6,7 +6,9 @@ _Implementation notes. Agents keep this in sync with the code and may edit it fr
 
 | File | What |
 |---|---|
-| `scripts/world/weather_stage.gd` | `WeatherStage` (Resource): `display_name`, `cover` 0..1, `rain` 0..1, `duration` (min, max s) |
+| `scripts/world/weather_stage.gd` | `WeatherStage` (Resource): `display_name`, `cover` 0..1, `rain` 0..1, `wind` 0..1 and `gusts` (± around it, since 2026-12-18), `duration` (min, max s) |
+| `scripts/world/wind.gd` | `Wind` (node `Wind`): the wind force; follows the weather (below) |
+| `scripts/world/wind_motes.gd` | `WindMotes` (made by the test level on `WeatherFront`): windblown bokeh motes |
 | `resources/world/weather/*.tres` | The stages (below) |
 | `scripts/world/weather.gd` | `Weather` (node `Weather` in the test level): current stage, smoothed `get_cover()` / `get_rain()`, wandering |
 | `scripts/world/rain.gd` | `Rain` (node `Rain`): falling drops in the world and streaks on screen |
@@ -16,13 +18,13 @@ _Implementation notes. Agents keep this in sync with the code and may edit it fr
 
 ## Stages
 
-| Stage | `cover` | `rain` | Lasts (s) |
-|---|---|---|---|
-| Clear | 0 | 0 | 20–40 |
-| Partly cloudy | 0.35 | 0 | 15–35 |
-| Mostly cloudy | 0.7 | 0 | 15–30 |
-| Light rain | 0.88 | 0.35 | 15–30 |
-| Heavy rain | 1.0 | 1.0 | 15–30 |
+| Stage | `cover` | `rain` | `wind` ± `gusts` | Lasts (s) |
+|---|---|---|---|---|
+| Clear | 0 | 0 | 0.15 ± 0.1 | 20–40 |
+| Partly cloudy | 0.35 | 0 | 0.3 ± 0.12 | 15–35 |
+| Mostly cloudy | 0.7 | 0 | 0.45 ± 0.15 | 15–30 |
+| Light rain | 0.88 | 0.35 | 0.55 ± 0.18 | 15–30 |
+| Heavy rain | 1.0 | 1.0 | 0.8 ± 0.2 | 15–30 |
 
 Durations are short for testing (since 2026-12-06; they were 30–110 s).
 
@@ -33,6 +35,13 @@ Durations are short for testing (since 2026-12-06; they were 30–110 s).
 - **T (testing):** the `debug_rain` action (T since 2026-12-09, was R; the test level's `_unhandled_input` calls `Weather.toggle_test_rain()`) heads gradually into heavy rain and holds it, wandering off (about 17 s of clouding over, then about 10 s for the rain to build). T again heads back to clear and wanders again if it did before.
 - **Held** (since 2026-12-14, `set_held(on)`, `is_held()`; Nav uses it): reports no rain and a clear sky and stops changing until let go, so it resumes as it was. Whatever reads it and keeps state (`Rain`, both `SkyClouds`) is paused by the level meanwhile, so it doesn't drift toward the clear sky (see `nav.md`).
 - **Debug:** the time panel shows "Weather: <stage> (cover %, rain %)" and a **Next** button (next stage, wrapping).
+
+## Wind by weather (since 2026-12-18)
+
+- `Weather` blends `get_wind()` and `get_gusts()` toward the stage's at `wind_rate` 0.05/s (they stand still while held).
+- `Wind` (the test level calls `set_weather(Weather)` in `_ready`): with `follow_weather` on, its target strength is `get_wind()` + `get_gusts()` × slow noise (`FastNoiseLite` simplex, `gust_frequency` 0.12 /s, 2 octaves, ×1.6 and clamped to ±1), clamped 0..1; `amount` is then ignored. `get_force()` still moves toward the target at `response` 0.6/s, so gusts and changes are smooth. On each `stage_changed` it turns around with `turn_chance` 30% (easing through still air). The wind panel's slider sets `follow_weather` off (manual amount); its label shows the target strength and "(weather)" while following. Tested in heavy rain: the force wandered 0.71–0.85 over 10 s.
+- What the wind drives (unchanged): foliage sway (trees and bushes), cloud drift (`SkyClouds`: speed × force), rain slant, falling leaves; and now the motes.
+- **Wind motes** (`WindMotes`, a `Node2D` on `WeatherFront`, screen space; hidden and paused in Nav with the living): small soft specks (one radial `GradientTexture2D`, 64 px: alpha 1 in the middle, 0.8 at 35% radius, 0.3 at 70%, 0 at the rim; were flatter bokeh discs) drawn in `_draw` from a fixed pool of `max_motes` 70 (packed arrays, no nodes; a second kind of small crisp specks was tried on 2026-12-18 and taken back out). How many: `max_motes` × smoothstep(`start_force` 0.2, `full_force` 0.9, |force|); extra ones fade out where they are (`fade_time` 1.2 s), new ones come in up to 3 a frame from the upwind edge, or (35%) anywhere on screen faded in. Each has a nearness (random^1.3): size 5–24 px, opacity 0.22–0.4 (× the world tint lifted 25% toward white; × `night_opacity` 0.45 at night, by the world tint's brightness, smoothstep(0.64, 0.92) as the clouds' daylight). Tuning history, 2026-12-18: 10–64 px at 0.12–0.26 was too big and visible; 3–14 px at 0.04–0.1 (night 0.3) couldn't be seen; white specks hardly show against the pale day sky whatever their opacity, so they read mostly against the ground and darker sky, speed along the wind 260–900 px/s × max(|force|, 0.3), a bob (26 px at 0.6–1.6 rad/s) and a slight fall (−10 to 30 px/s), and shifts against the camera by 0.4–1.1 of its movement (`parallax_range`).
 
 ## What cover and rain change
 
