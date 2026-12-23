@@ -52,6 +52,12 @@ var _ring_subtext: String = ""
 var _ring_subtext_size: int = 12
 var _ring_width: float = 3.0
 var _ring_flash: float = 0.0  # 0..1: the arcs brighter (a press)
+## The dash's cooldown ring (see cooldown_at).
+var _cool_center: Vector2 = Vector2.ZERO
+var _cool_radius: float = 0.0
+var _cool_fill: float = 1.0
+var _cool_alpha: float = 0.0
+var _cool_width: float = 2.0
 ## The life ring's colours: its faint fill, the life left and the life lost.
 @export var ring_fill: Color = Color(1.0, 1.0, 1.0, 0.02)
 @export var ring_life_color: Color = Color(1.0, 1.0, 1.0, 0.32)
@@ -102,6 +108,18 @@ func ring_at(center: Vector2, radius: float, life: float, alpha: float, text: St
 	queue_redraw()
 
 
+## The dash's cooldown ring: a small faint circle around [param center] (screen px),
+## [param radius] px, its bright arc the share [param fill] (0..1) recharged, at
+## [param alpha] (0 hides it). Drawn as the life ring is, without words. Set every frame.
+func cooldown_at(center: Vector2, radius: float, fill: float, alpha: float, width: float) -> void:
+	_cool_center = center
+	_cool_radius = radius
+	_cool_fill = clampf(fill, 0.0, 1.0)
+	_cool_alpha = alpha
+	_cool_width = width
+	queue_redraw()
+
+
 func _process(delta: float) -> void:
 	_clock += delta
 
@@ -110,6 +128,7 @@ func _draw() -> void:
 	var view := Rect2(Vector2.ZERO, get_viewport_rect().size)  # (its own size isn't laid out on the layer)
 	if view.size.x <= margin * 2.0 + 40.0 or view.size.y <= margin * 2.0 + 40.0:
 		return  # not laid out yet
+	_draw_cooldown()
 	_draw_ring()
 	var shown: bool = view.intersects(_body_rect) if _body_rect.has_area() else view.grow(-20.0).has_point(_target)
 	if shown:
@@ -185,6 +204,21 @@ func _draw_ring() -> void:
 	var at: Vector2 = (_ring_center + Vector2(-width * 0.5, base_y)).round()
 	draw_string_outline(_font, at, _ring_text, HORIZONTAL_ALIGNMENT_LEFT, -1, _ring_text_size, 5, Color(label_outline, label_outline.a * a))
 	draw_string(_font, at, _ring_text, HORIZONTAL_ALIGNMENT_LEFT, -1, _ring_text_size, Color(label_color, label_color.a * a))
+
+
+## The dash's cooldown ring (see [method cooldown_at]).
+func _draw_cooldown() -> void:
+	if _cool_alpha <= 0.0 or _cool_radius <= 1.0:
+		return
+	var a: float = _cool_alpha
+	var r: float = _cool_radius
+	draw_circle(_cool_center, r, Color(ring_fill, ring_fill.a * a))
+	var points: int = maxi(16, ceili(r * 0.6))
+	var split: float = -PI * 0.5 + TAU * _cool_fill
+	if _cool_fill > 0.0:
+		draw_arc(_cool_center, r, -PI * 0.5, split, points, Color(ring_life_color, ring_life_color.a * a), _cool_width, true)
+	if _cool_fill < 1.0:
+		draw_arc(_cool_center, r, split, PI * 1.5, points, Color(ring_lost_color, ring_lost_color.a * a), _cool_width, true)
 
 
 ## "Return to your body" and its dots, centred on the full line so it doesn't shift as

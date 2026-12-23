@@ -135,6 +135,8 @@ func _ready() -> void:
 		flash.halo = _make_sprite(gauss, gauss.get_size() * 0.5)
 		flash.glow = _make_sprite(glow_texture, glow_anchor)
 		flash.flash = _make_sprite(flash_texture, flash_anchor)
+		for glowing: Sprite2D in [flash.halo, flash.glow, flash.flash]:
+			glowing.material = NightGlow.material()  # (as bright at night)
 		flash.light = PointLight2D.new()
 		flash.light.texture = Pickup.gaussian_texture()
 		flash.light.texture_scale = light_radius * 2.0 / flash.light.texture.get_width()
@@ -152,6 +154,7 @@ func _ready() -> void:
 	for i: int in MAX_BULLETS:
 		var bullet := Bullet.new()
 		bullet.sprite = _make_sprite(bullet_texture, bullet_head)
+		bullet.sprite.material = NightGlow.material()  # (a tracer: as bright at night)
 		_bullets.append(bullet)
 	for i: int in MAX_CASINGS:
 		var casing := Casing.new()

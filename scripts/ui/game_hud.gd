@@ -4,7 +4,9 @@ extends CanvasLayer
 ## the quick bar and the minimap (always shown), equipment (toggle_equipment),
 ## backpack (toggle_backpack) and loot (opened by looting something). Every child
 ## [HudPanel] is managed here:
-## - Its toggle action opens and closes it; close_panels (Esc) closes every closable one.
+## - Its toggle action opens and closes it. toggle_panels (Esc) closes every open closable
+##   one, or, with none open, brings back the optional ones (those with a toggle action:
+##   equipment, backpack) that it last closed (both, the first time).
 ## - It can be dragged, but never off screen and never over another open panel: it goes
 ##   to the free spot nearest to where it's dragged (or, on opening, to where it was).
 ## It shows a [PlayerInventory] (see [method bind]), lets items be moved between slots
@@ -32,6 +34,7 @@ signal loot_taken(item: ItemDefinition, count: int, source: Node2D)
 @onready var tooltip: ItemTooltip = $Tooltip
 
 var _panels: Array[HudPanel] = []
+var _hidden_panels: Array[HudPanel] = []  # the optional panels Esc last closed
 ## The screen area panels were last laid out in (see _on_screen_resized).
 var _last_screen: Rect2 = Rect2()
 var _inventory: PlayerInventory
@@ -88,7 +91,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _hand.is_holding():
 		# Clicking the world or Esc puts the held item back (and doesn't swing or close).
 		var button := event as InputEventMouseButton
-		if (button != null and button.pressed) or event.is_action_pressed(&"close_panels"):
+		if (button != null and button.pressed) or event.is_action_pressed(&"toggle_panels"):
 			_hand.cancel()
 			get_viewport().set_input_as_handled()
 			return
@@ -98,8 +101,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			toggle_panel(panel)
 			get_viewport().set_input_as_handled()
 			return
-	# Esc closes the open windows; with none open, it's left for others (the test HUD).
-	if event.is_action_pressed(&"close_panels") and close_all() > 0:
+	# Esc closes the open windows, or, with none open, brings the optional ones back.
+	if event.is_action_pressed(&"toggle_panels"):
+		toggle_optional_panels()
 		get_viewport().set_input_as_handled()
 
 
@@ -279,6 +283,27 @@ func close_all() -> int:
 			close_panel(panel)
 			closed += 1
 	return closed
+
+
+## Esc: with any closable panel open, closes them all, remembering the optional ones (those
+## with a toggle action) that were open; with none open, reopens those (every optional
+## panel if none were remembered).
+func toggle_optional_panels() -> void:
+	var open_now: Array[HudPanel] = []
+	for panel: HudPanel in _panels:
+		if panel.is_open() and panel.closable and panel.toggle_action != &"":
+			open_now.append(panel)
+	if close_all() > 0:
+		if not open_now.is_empty():
+			_hidden_panels = open_now
+		return
+	var reopen: Array[HudPanel] = _hidden_panels.duplicate()
+	if reopen.is_empty():
+		for panel: HudPanel in _panels:
+			if panel.closable and panel.toggle_action != &"":
+				reopen.append(panel)
+	for panel: HudPanel in reopen:
+		open_panel(panel)
 
 
 ## Opens the loot panel on [param contents] of [param source] (or closes it, if it's

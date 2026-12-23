@@ -146,9 +146,9 @@ shader_parameter/moon_halo = 0.0
 shader_parameter/moon_diffuse = 0.0
 shader_parameter/moon_diffuse_radius = 230.0
 shader_parameter/moon_diffuse_brightness = 0.32
-shader_parameter/moon_halo_radius = 190.0
-shader_parameter/moon_halo_width = 16.0
-shader_parameter/moon_halo_brightness = 0.14
+shader_parameter/moon_halo_radius = 135.0
+shader_parameter/moon_halo_width = 11.0
+shader_parameter/moon_halo_brightness = 0.07
 shader_parameter/moon_glow = 0.22
 
 [sub_resource type="ShaderMaterial" id="flare"]

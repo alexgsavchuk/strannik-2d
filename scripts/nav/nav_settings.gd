@@ -6,12 +6,27 @@ extends Resource
 
 @export_group("Player soul")
 ## Flying (px/s) and how quickly it gets to that speed or stops (px/s²).
-@export var fly_speed: float = 380.0
+@export var fly_speed: float = 345.0
 @export var fly_accel: float = 2600.0
 ## Letting go, it slows only this fast (px/s²), so it drifts on a little.
 @export var drift_decel: float = 900.0
 ## Sprinting (the run action held): flying speed (px/s).
-@export var sprint_speed: float = 640.0
+@export var sprint_speed: float = 580.0
+## Dashing (nav_dash, free only): a burst to dash_speed (px/s) for dash_time s, the way he
+## steers (else toward the cursor), then easing back; again only after dash_cooldown s.
+## It throws a spray of light (the release's, dash_burst strong) and thickens his haze:
+## the trail at full and dash_haze times as strong, fading back at dash_haze_fade (1/s).
+@export var dash_speed: float = 1150.0
+@export var dash_time: float = 0.22
+@export var dash_cooldown: float = 1.5
+@export_range(0.0, 1.0) var dash_burst: float = 0.55
+@export var dash_haze: float = 2.2
+@export var dash_haze_fade: float = 1.8
+## The cooldown ring: a small ring around him (dash_ring_radius world px, dash_ring_width
+## px) filling as the dash comes back, fading in and out at dash_ring_fade (1/s).
+@export var dash_ring_radius: float = 100.0
+@export var dash_ring_width: float = 3.0
+@export var dash_ring_fade: float = 6.0
 ## The view widens with speed: the camera's zoom × fly_zoom at fly_speed and × sprint_zoom
 ## at sprint_speed (or faster), × 1 still. It widens at zoom_out_rate and narrows back at
 ## zoom_in_rate (1/s, eased), so a brief stop barely changes it.
@@ -169,12 +184,20 @@ extends Resource
 @export var chase_burst_accel: float = 2600.0
 ## How fast a chasing soul can turn (rad/s): dodged, it carries on and swings round (it
 ## can be juked). Turning sharply (more than about 90°) it slows to this share to pivot.
-@export var chase_turn: float = 2.4
+@export var chase_turn: float = 3.0
+## Within chase_lead_near px of his feet they zero in: turning chase_turn_near times as fast,
+## and going at least chase_near_match of his speed (so a fast flier can't simply outrun one
+## that has caught up).
+@export var chase_turn_near: float = 2.2
+@export_range(0.0, 1.5) var chase_near_match: float = 0.9
 @export_range(0.0, 1.0) var pivot_slow: float = 0.45
-## Lunging: within lunge_range (px) they lunge at lunge_speed for lunge_time s, then drift
-## for lunge_rest s before chasing again.
+## Lunging: within lunge_range (px) they lunge at lunge_speed (or lunge_outpace times his
+## speed, if faster) for lunge_time s, aimed where he will be and steering after him (up to
+## lunge_turn rad/s), then drift for lunge_rest s before chasing again.
 @export var lunge_range: float = 230.0
 @export var lunge_speed: float = 600.0
+@export var lunge_outpace: float = 1.25
+@export var lunge_turn: float = 6.0
 @export var lunge_time: float = 0.32
 @export var lunge_rest: float = 0.8
 ## Hunting, they only reach once close to his feet: within reach_distance (px; easing in
@@ -187,7 +210,8 @@ extends Resource
 ## The souls of the slain have their shoulders this far (px) lower down the torso than the
 ## rig's (raised arms looked shrugged).
 @export var shade_shoulder_drop: float = 7.0
-## They grab the soul when within grab_radius (px) of its feet.
+## They grab the soul when within grab_radius (px) of its feet (chasing, lunging or resting
+## after a lunge), anywhere along this frame's movement (so passing fast still counts).
 @export var grab_radius: float = 46.0
 ## Hovering where they died: up to this far (px), bobbing.
 @export var hover_radius: float = 60.0
@@ -231,6 +255,16 @@ extends Resource
 ## Souls holding on hang from the soul's feet, trailing along its legs; each after the
 ## first swings out this far (radians) more, alternating sides.
 @export var grip_fan: float = 0.5
+## Holding on, each swings like a pendulum from his feet as he is jerked about (by the
+## wiggles, or his flying): his acceleration pushes it round (as if grip_swing_length px
+## long), grip_swing_stiffness pulls it back to its place, grip_swing_damping slows it, and
+## it swings at most grip_swing_max rad either way. His acceleration counts up to
+## grip_swing_accel_max px/s².
+@export var grip_swing_length: float = 70.0
+@export var grip_swing_stiffness: float = 22.0
+@export var grip_swing_damping: float = 2.2
+@export var grip_swing_max: float = 1.2
+@export var grip_swing_accel_max: float = 9000.0
 ## Holding on, its hips sit an arm's stretch from his ankle, plus grip_hand_reach (px: the
 ## hand past the wrist); a correction of at most grip_fix_max px brings the hands right on.
 @export var grip_hand_reach: float = 6.0
@@ -244,11 +278,38 @@ extends Resource
 @export var drag_per_soul: float = 25.0
 @export var drag_depth: float = 700.0
 @export var drag_recover: float = 220.0
-## Struggling (hammering nav_struggle while held): each press fills the ring by struggle_gain;
-## it empties by struggle_decay per s for each soul holding on (so more souls want faster
-## presses). Full: every soul holding on is thrown off.
-@export var struggle_gain: float = 0.1
+## Struggling (wiggling the mouse while held): each swing of the cursor (a turn back after
+## at least wiggle_swing_min screen px one way) fills the ring by struggle_gain × its length
+## / wiggle_swing_full (at most wiggle_gain_cap ×), so shaking faster (more swings) and
+## harder (longer ones) frees him sooner; it empties by struggle_decay per s for each soul
+## holding on. Full: every soul holding on is thrown off.
+@export var struggle_gain: float = 0.06
 @export var struggle_decay: float = 0.15
+@export var wiggle_swing_min: float = 40.0
+@export var wiggle_swing_full: float = 320.0
+@export var wiggle_gain_cap: float = 1.5
+## Held, the soul is jerked about with the cursor: wiggle_follow world px per screen px it
+## moves, at most wiggle_max px from where it would be, easing back at wiggle_return (1/s).
+@export var wiggle_follow: float = 0.18
+@export var wiggle_max: float = 45.0
+## Of that jerk, his whole body moves only wiggle_body_share; the rest swings his waist
+## and legs: the thighs turn wiggle_leg_bend rad per px of it (his feet going the way he is
+## shaken), the knees trailing a little, the chest barely.
+@export_range(0.0, 1.0) var wiggle_body_share: float = 0.3
+@export var wiggle_leg_bend: float = 0.014
+@export var wiggle_return: float = 7.0
+## Held, he flails: arms raised flail_arm_raise (rad from hanging down: π is straight up)
+## over his head, thrashing there at flail_rate (Hz) up to flail_arms (rad) either way, the
+## front and back ones apart by up to flail_split; head and body upright, looking back and forth (turning to the other
+## side every look_turn_time s, the head tipped up to flail_head rad either way). Blends in
+## and out at flail_blend (1/s).
+@export var flail_rate: float = 2.6
+@export var flail_arm_raise: float = 2.7
+@export var flail_arms: float = 0.55
+@export var flail_split: float = 0.6
+@export var flail_head: float = 0.5
+@export var look_turn_time: Vector2 = Vector2(0.25, 0.8)
+@export var flail_blend: float = 6.0
 ## However many souls hold on, the struggle, the drag, the slowing and the shake count at
 ## most this many (so the ring can always be beaten by tapping fast enough).
 @export var max_counted_souls: int = 5
@@ -268,8 +329,8 @@ extends Resource
 @export var ring_pop_decay: float = 7.0
 @export var grip_text: String = "The dead have you!"
 @export var grip_text_size: int = 24
-## Under it, smaller and dimmer (may hold {key}: the name of the key bound to nav_struggle).
-@export var grip_subtext: String = "Tap the spacebar to shake them off."
+## Under it, smaller and dimmer.
+@export var grip_subtext: String = "Wiggle the mouse to try and escape."
 @export var grip_subtext_size: int = 14
 ## The first line stays white. The second line, the arrow and the distance turn from
 ## light blue (NavPointer.color) to grey (NavPointer.ring_subtext_color) over

@@ -324,6 +324,7 @@ func _spawn_spark(texture: Texture2D, at: Vector2, velocity: Vector2, life: floa
 			break
 	if spark.is_empty():
 		var sprite := Sprite2D.new()
+		sprite.material = NightGlow.material()  # (the burst is as bright at night)
 		add_child(sprite)
 		spark = {"sprite": sprite}
 		_sparks.append(spark)

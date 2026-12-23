@@ -15,6 +15,9 @@ const CHUNK_COLUMNS: int = 16
 
 var _layer: TileMapLayer
 var _lift: Callable
+## Optional: func(x: float, y: float) -> float, a brightness for the point (local px,
+## before the lift) multiplied into each tile corner's colour (the ground's dark fade).
+var shade: Callable
 
 
 ## Draws [param layer]'s current tiles; [param lift] takes a world x (px) and returns how
@@ -89,7 +92,6 @@ func _draw_cell(canvas: CanvasItem, cell: Vector2i) -> void:
 		var v: float = v0
 		v0 = v1
 		v1 = v
-	var colors := PackedColorArray([data.modulate, data.modulate, data.modulate, data.modulate])
 	# Split at column lines, so each piece bends linearly.
 	var tile_width: float = float(_layer.tile_set.tile_size.x)
 	var xs: Array[float] = [rect.position.x]
@@ -105,12 +107,22 @@ func _draw_cell(canvas: CanvasItem, cell: Vector2i) -> void:
 		var lb: float = _lift.call(xb)
 		var ua: float = lerpf(u0, u1, (xa - rect.position.x) / rect.size.x)
 		var ub: float = lerpf(u0, u1, (xb - rect.position.x) / rect.size.x)
+		var colors := PackedColorArray([data.modulate, data.modulate, data.modulate, data.modulate])
+		if shade.is_valid():
+			colors = PackedColorArray([
+				_shaded(data.modulate, xa, rect.position.y), _shaded(data.modulate, xb, rect.position.y),
+				_shaded(data.modulate, xb, rect.end.y), _shaded(data.modulate, xa, rect.end.y)])
 		canvas.draw_primitive(PackedVector2Array([
 				Vector2(xa, rect.position.y - la), Vector2(xb, rect.position.y - lb),
 				Vector2(xb, rect.end.y - lb), Vector2(xa, rect.end.y - la)]),
 			colors,
 			PackedVector2Array([Vector2(ua, v0), Vector2(ub, v0), Vector2(ub, v1), Vector2(ua, v1)]),
 			texture)
+
+
+func _shaded(color: Color, x: float, y: float) -> Color:
+	var light: float = shade.call(x, y)
+	return Color(color.r * light, color.g * light, color.b * light, color.a)
 
 
 class _Chunk:

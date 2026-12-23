@@ -53,6 +53,12 @@ const GROUND_Z: int = -200
 ## forage_top_margin of the bush's height below its top (its top is rounded).
 @export var forage_height: float = 0.45
 @export var forage_top_margin: float = 0.12
+## Bushes with berries give off this many small rising sparkles at a time, from all over
+## the bush (LootSparkles,
+## as hearts do), a hint they can be foraged. 0: none.
+@export var forage_sparkles: int = 4
+## They rise from anywhere over this share of the bush's picture (its padded edges left out).
+@export_range(0.0, 1.0) var forage_sparkle_bounds: float = 0.85
 
 @export_group("Crates")
 ## Each crate's size and lightness, random in these ranges (min, max). Size scales the
@@ -70,6 +76,56 @@ const GROUND_Z: int = -200
 ## px; wider ones come from a crate pushed against a wall (crate_wall_snap).
 @export var crate_min_gap: float = 34.0
 @export var crate_gap_ignore: float = 10.0
+
+@export_group("Rocks")
+## Stones set in the dirt (the user's art), in small clusters over the inner dirt cells of
+## the ground and the mesas. Each cell may start a cluster (rock_cluster_chance) of
+## rock_cluster_size rocks within rock_cluster_radius px of its middle; each rock has its
+## size, shade (its self_modulate grey) and a slight tilt (radians either way: the art's
+## light comes from one side, so never mirrored or turned far). Never in a cell beside open
+## air (the edges are inset) or in the grass at a top.
+@export var rock_textures: Array[Texture2D] = [
+	preload("res://assets/world/rocks/rock_1.png"),
+	preload("res://assets/world/rocks/rock_2.png"),
+	preload("res://assets/world/rocks/rock_3.png")]
+@export_range(0.0, 1.0) var rock_cluster_chance: float = 0.025
+@export var rock_cluster_size: Vector2i = Vector2i(1, 3)
+@export var rock_cluster_radius: float = 58.0
+## Space (px) kept between any two rocks' outlines (each taken as a circle round its
+## picture's opaque part), so none overlap.
+@export var rock_min_gap: float = 4.0
+@export var rock_scale: Vector2 = Vector2(0.7, 1.15)
+@export var rock_lightness: Vector2 = Vector2(0.84, 1.0)
+## Odd ones out: a rock is, by chance, smaller or larger (its size × rock_odd_scale, the
+## low or high end at random) and, separately, darker (its shade × rock_dark_shade).
+@export_range(0.0, 1.0) var rock_odd_size_chance: float = 0.3
+@export var rock_odd_scale: Vector2 = Vector2(0.6, 1.3)
+@export_range(0.0, 1.0) var rock_dark_chance: float = 0.3
+@export var rock_dark_shade: Vector2 = Vector2(0.58, 0.8)
+@export var rock_tilt: float = 0.08
+## Big rocks (outline radius at least rock_big_radius px) stay few close together: at
+## most rock_big_max within rock_big_reach px of each other; a rock that would be one
+## more is made smaller instead.
+@export var rock_big_radius: float = 18.0
+@export var rock_big_max: int = 2
+@export var rock_big_reach: float = 260.0
+## How far (px) below the top (the column's surface, or the mesa's top) a rock's middle
+## sits at least.
+@export var rock_min_depth: float = 96.0
+## Mesas get rocks only if they are big: at least this many columns, and this many cells
+## deep enough for rocks showing above the ground in front.
+@export var rock_mesa_min_columns: int = 5
+@export var rock_mesa_min_cells: int = 8
+
+@export_group("Ground fade")
+## The ground darkens with depth below its surface, so it isn't one flat shade: from
+## ground_fade_start px down it eases to ground_fade_dark (brightness) at
+## ground_fade_start + ground_fade_depth px. Depth is measured from the surface smoothed
+## over ground_fade_smooth columns either side, so steps and cliffs leave no seams.
+@export var ground_fade_start: float = 96.0
+@export var ground_fade_depth: float = 600.0
+@export_range(0.0, 1.0) var ground_fade_dark: float = 0.35
+@export var ground_fade_smooth: int = 3
 
 var layout: WorldLayout
 ## Set before adding to the tree: reuse this world's per-tier hazed materials instead of
@@ -100,6 +156,10 @@ var _tile_materials: Array[ShaderMaterial] = []
 ## Bent drawing of each tile layer, and its tier (-1 = ground).
 var _warped: Array[WarpedTiles] = []
 var _warped_tiers: Array[int] = []
+## The ground's surface (px) at each column, smoothed, for the ground fade.
+var _fade_surface: PackedFloat32Array = PackedFloat32Array()
+## Rocks in the dirt: the ground's, then each mesa tier's (index = tier + 1).
+var _rock_holders: Array[Node2D] = []
 ## Collision of the ground and of each mesa tier (index = tier + 1).
 var _bodies: Array[StaticBody2D] = []
 ## The ground's solid (not one-way) collision polygons by column, for crates' wall checks.
@@ -137,6 +197,17 @@ func _setup_hills() -> void:
 		layer.add_sibling(warped)
 		_warped.append(warped)
 		_warped_tiers.append(tiers[i])
+		# Rocks draw right over their layer's dirt (the ground's over its last layer, the lips).
+		if layer == _lips or tiers[i] >= 0:
+			var rocks := Node2D.new()
+			rocks.name = ("Ground" if tiers[i] < 0 else String(layer.name)) + "Rocks"
+			rocks.z_index = layer.z_index
+			rocks.material = layer.material
+			warped.add_sibling(rocks)
+			if tiers[i] < 0:
+				_rock_holders.insert(0, rocks)
+			else:
+				_rock_holders.append(rocks)
 	for tier: int in range(-1, _mesa_layers.size()):
 		var body := StaticBody2D.new()
 		body.name = "GroundBody" if tier < 0 else String(_mesa_layers[tier].name) + "Body"
@@ -227,6 +298,8 @@ func _build_steps() -> Array[Callable]:
 	var steps: Array[Callable] = [_build_ground, _build_mesas]
 	for i: int in _warped.size():
 		var tier: int = _warped_tiers[i]
+		if tier < 0:
+			_warped[i].shade = _ground_shade
 		steps.append(func() -> void:
 			_warped[i].build(layers[i], func(x: float) -> float: return layout.lift_at(x / tile.x, tier)))
 	# The ground's collision is the biggest piece: in four parts.
@@ -237,6 +310,7 @@ func _build_steps() -> Array[Callable]:
 			_build_collision(_ground, _bodies[0], -1, first, first + quarter - 1 if part < 3 else 1 << 30))
 	for tier: int in _mesa_layers.size():
 		steps.append(func() -> void: _build_collision(_mesa_layers[tier], _bodies[tier + 1], tier))
+	steps.append(_build_rocks)
 	steps.append(_build_crates)
 	steps.append(func() -> void:
 		_build_plants(layout.bushes, bush_textures, bush_material, _bush_materials, BUSH_SINK, _ground_bushes, _mesa_bushes, "Bush")
@@ -409,6 +483,7 @@ func _clear() -> void:
 	for mesa_layer: TileMapLayer in _mesa_layers:
 		mesa_layer.clear()
 	var holders: Array[Node2D] = [_crates, _ground_bushes, _ground_trees]
+	holders.append_array(_rock_holders)
 	holders.append_array(_mesa_bushes)
 	holders.append_array(_mesa_trees)
 	for holder: Node2D in holders:
@@ -418,6 +493,7 @@ func _clear() -> void:
 
 
 func _build_ground() -> void:
+	_smooth_surface()
 	for column: int in layout.width():
 		if not layout.has_ground(column):
 			continue
@@ -429,6 +505,37 @@ func _build_ground() -> void:
 			GroundTiles.place(_ground, cell, GroundTiles.edge_for(left_open, right_open), row == top)
 			if row > top and not left_open and not right_open:
 				_place_corner_if_needed(cell)
+
+
+## The ground's surface smoothed over ground_fade_smooth columns either side (px), for
+## [method _ground_shade].
+func _smooth_surface() -> void:
+	var tile: float = _ground.tile_set.tile_size.y
+	var width: int = layout.width()
+	_fade_surface.resize(width)
+	for column: int in width:
+		var sum: float = 0.0
+		var count: int = 0
+		for near: int in range(column - ground_fade_smooth, column + ground_fade_smooth + 1):
+			var at: int = clampi(near, 0, width - 1)
+			if layout.has_ground(at):
+				sum += layout.surface[at]
+				count += 1
+		_fade_surface[column] = (sum / count if count > 0 else float(layout.bottom_row)) * tile
+
+
+## How bright the ground is at a point (local px, before the hills' lift): darker the
+## deeper it is below the smoothed surface (the Ground fade settings).
+func _ground_shade(x: float, y: float) -> float:
+	if _fade_surface.is_empty():
+		return 1.0
+	var tile: float = _ground.tile_set.tile_size.x
+	var at: float = clampf(x / tile - 0.5, 0.0, _fade_surface.size() - 1.0)
+	var left: int = floori(at)
+	var right: int = mini(left + 1, _fade_surface.size() - 1)
+	var surface: float = lerpf(_fade_surface[left], _fade_surface[right], at - left)
+	var deep: float = smoothstep(ground_fade_start, ground_fade_start + ground_fade_depth, y - surface)
+	return lerpf(1.0, ground_fade_dark, deep)
 
 
 func _place_corner_if_needed(cell: Vector2i) -> void:
@@ -450,6 +557,129 @@ func _build_mesas() -> void:
 			for row: int in range(mesa.top_row, bottom + 1):
 				GroundTiles.place(_mesa_layers[mesa.tier], Vector2i(column, row), edge,
 					row == mesa.top_row, GroundTiles.BACKDROP)
+
+
+## Scatters rock clusters over the dirt of the ground and the mesas (see the Rocks
+## settings). Each cell rolls from the world seed and where it is, so a segment built again
+## gets the same.
+func _build_rocks() -> void:
+	if rock_textures.is_empty() or rock_cluster_chance <= 0.0:
+		return
+	var tile: Vector2 = _ground.tile_set.tile_size
+	# Where rocks may go, by tier (-1: ground): Vector2i cell -> the top's y (px) above it.
+	var cells: Dictionary = {-1: {}}
+	for column: int in layout.width():
+		if not layout.has_ground(column):
+			continue
+		var top: int = layout.surface[column]
+		for row: int in range(top, layout.bottom_row + 1):
+			# Inner dirt only: solid on both sides here and in the row above (no wall edges,
+			# no inner-corner grass).
+			var inner: bool = layout.is_solid(column - 1, row) and layout.is_solid(column + 1, row)
+			if row > top:
+				inner = inner and layout.is_solid(column - 1, row - 1) and layout.is_solid(column + 1, row - 1)
+			if inner and _deep_enough(row, top, tile):
+				cells[-1][Vector2i(column, row)] = top * tile.y
+	for mesa: WorldLayout.Mesa in layout.mesas:
+		if mesa.last_column() - mesa.first_column + 1 < rock_mesa_min_columns:
+			continue
+		if not cells.has(mesa.tier):
+			cells[mesa.tier] = {}
+		var mesa_cells: Dictionary = {}
+		var lowest: int = mesa.top_row
+		for column: int in range(mesa.first_column, mesa.last_column() + 1):
+			lowest = maxi(lowest, layout.surface[column])
+		var bottom: int = mini(lowest + MESA_OVERLAP_ROWS, layout.bottom_row)
+		for column: int in range(mesa.first_column + 1, mesa.last_column()):
+			# Only what shows above the ground in front.
+			for row: int in range(mesa.top_row, mini(bottom, layout.surface[column] - 1) + 1):
+				if _deep_enough(row, mesa.top_row, tile):
+					mesa_cells[Vector2i(column, row)] = mesa.top_row * tile.y
+		# Small mesas get none.
+		if mesa_cells.size() >= rock_mesa_min_cells:
+			cells[mesa.tier].merge(mesa_cells)
+	for tier: int in cells:
+		var placed: Array[Vector3] = []  # every rock of this tier so far: x, y, radius
+		for cell: Vector2i in cells[tier]:
+			var rng := RandomNumberGenerator.new()
+			rng.seed = hash([layout.world_seed, cell.x, cell.y, tier, "rocks"])
+			if rng.randf() < rock_cluster_chance:
+				_place_rock_cluster(cell, tier, cells[tier], rng, tile, placed)
+
+
+## Whether part of [param row] lies rock_min_depth below the top row [param top].
+func _deep_enough(row: int, top: int, tile: Vector2) -> bool:
+	return (row + 1 - top) * tile.y > rock_min_depth + 12.0
+
+
+## One cluster around [param cell]'s middle: each rock tries a few spots in reach until one
+## lies in a cell rocks may use ([param cells]) and clear of every rock so far
+## ([param placed]: x, y, radius), which it joins.
+func _place_rock_cluster(cell: Vector2i, tier: int, cells: Dictionary, rng: RandomNumberGenerator,
+		tile: Vector2, placed: Array[Vector3]) -> void:
+	var middle: Vector2 = (Vector2(cell) + Vector2(0.5, 0.5)) * tile
+	for n: int in rng.randi_range(rock_cluster_size.x, rock_cluster_size.y):
+		var size: float = rng.randf_range(rock_scale.x, rock_scale.y)
+		if rng.randf() < rock_odd_size_chance:  # an odd one: smaller (up to 0.6×) or larger (up to 1.3×)
+			size *= lerpf(1.0, rock_odd_scale.x if rng.randf() < 0.5 else rock_odd_scale.y, rng.randf_range(0.5, 1.0))
+		var texture: Texture2D = rock_textures[rng.randi_range(0, rock_textures.size() - 1)]
+		# Its outline as a circle: half the picture's larger side, less its padding.
+		var base: float = maxf(texture.get_width(), texture.get_height()) * 0.5 - 2.0
+		for attempt: int in 10:
+			var spot: Vector2 = middle + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * rock_cluster_radius
+			var at := Vector2i((spot / tile).floor())
+			if not cells.has(at):
+				continue
+			spot.y = maxf(spot.y, float(cells[at]) + rock_min_depth)
+			var radius: float = base * size
+			if radius >= rock_big_radius and _too_many_big(spot, placed):
+				size = minf(size, (rock_big_radius - 0.5) / base)  # too many big ones here
+				radius = base * size
+			var clear: bool = true
+			for other: Vector3 in placed:
+				if spot.distance_to(Vector2(other.x, other.y)) < radius + other.z + rock_min_gap:
+					clear = false
+					break
+			if not clear:
+				continue
+			placed.append(Vector3(spot.x, spot.y, radius))
+			var rock := Sprite2D.new()
+			rock.texture = texture
+			rock.use_parent_material = true
+			rock.rotation = rng.randf_range(-rock_tilt, rock_tilt)
+			rock.scale = Vector2.ONE * size
+			var shade: float = rng.randf_range(rock_lightness.x, rock_lightness.y)
+			if rng.randf() < rock_dark_chance:
+				shade *= rng.randf_range(rock_dark_shade.x, rock_dark_shade.y)
+			if tier < 0:
+				shade *= _ground_shade(spot.x, spot.y)  # darker deep down, like the dirt
+			rock.self_modulate = Color(shade, shade, shade)
+			rock.position = spot - Vector2(0.0, layout.lift_at(spot.x / tile.x, tier))
+			_rock_holders[tier + 1].add_child(rock)
+			break
+
+
+## Whether a big rock at [param spot] would leave it, or a big rock near it, with more
+## than rock_big_max big rocks (itself included) within rock_big_reach px.
+func _too_many_big(spot: Vector2, placed: Array[Vector3]) -> bool:
+	var near: Array[Vector2] = _big_rocks_near(spot, placed)
+	if near.size() + 1 > rock_big_max:
+		return true
+	for other: Vector2 in near:
+		if _big_rocks_near(other, placed).size() + 1 > rock_big_max:  # counts itself, and the new one
+			return true
+	return false
+
+
+## The big rocks (see rock_big_radius) of [param placed] within rock_big_reach px of
+## [param spot].
+func _big_rocks_near(spot: Vector2, placed: Array[Vector3]) -> Array[Vector2]:
+	var near: Array[Vector2] = []
+	for other: Vector3 in placed:
+		var at := Vector2(other.x, other.y)
+		if other.z >= rock_big_radius and spot.distance_to(at) < rock_big_reach:
+			near.append(at)
+	return near
 
 
 ## Bends the tile layers into the layout's hills: their drawing and their collision.
@@ -744,3 +974,15 @@ func _grow_forage(bush: Sprite2D, plant: WorldLayout.Plant) -> void:
 	berries.offset = middle / fit - size * 0.5
 	bush.add_child(berries)
 	bush.set_meta(&"forage_sprite", berries)
+	# Small rising sparkles from all over the bush (as hearts give off), a hint it can be
+	# foraged; they stop once it is picked clean (the level's _mark_loot, by "loot_sparkles").
+	if forage_sparkles > 0:
+		var glints := LootSparkles.new()
+		glints.name = "Sparkles"
+		# Its visible picture (above the sunk base), a little in from its padded edges.
+		var shown := Vector2(bush_size.x, bush_size.y - BUSH_SINK)
+		glints.position = Vector2(0.0, -BUSH_SINK - shown.y * 0.5)
+		glints.setup(forage_sparkles, shown * 0.5 * forage_sparkle_bounds)
+		bush.add_child(glints)
+		glints.set_on(true)
+		bush.set_meta(&"loot_sparkles", glints)

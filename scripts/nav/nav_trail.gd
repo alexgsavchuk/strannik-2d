@@ -44,7 +44,8 @@ func _init() -> void:
 	# Swelling as it slows, on to about twice its size.
 	_smoke_process.scale_curve = _curve([Vector2(0.0, 0.5), Vector2(0.3, 1.2), Vector2(1.0, 2.0)])
 	_smoke_process.color_ramp = _fade(0.12, 0.45)
-	_smoke = _particles("Smoke", SMOKE, _smoke_process, 30, 3.2, 0.55)
+	# (Twice the particles there are normally used: a dash fills them all, see track.)
+	_smoke = _particles("Smoke", SMOKE, _smoke_process, 60, 3.2, 0.55)
 	_motes_process = ParticleProcessMaterial.new()
 	_motes_process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
 	_motes_process.emission_sphere_radius = 24.0
@@ -58,7 +59,7 @@ func _init() -> void:
 	_motes_process.scale_max = 0.7
 	_motes_process.color_initial_ramp = _strengths(0.3)
 	_motes_process.color_ramp = _fade(0.08, 0.3)
-	_motes = _particles("Motes", Pickup.dot_texture(), _motes_process, 60, 1.8, 0.5)
+	_motes = _particles("Motes", Pickup.dot_texture(), _motes_process, 120, 1.8, 0.5)
 	var add := CanvasItemMaterial.new()
 	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	_motes.material = add
@@ -82,14 +83,16 @@ func _init() -> void:
 ## Emits from [param at] (global) for a soul moving at [param velocity] (px/s), tinted
 ## [param tint]. [param settings]: how fast is how much (trail_* and the flying speeds).
 ## [param current]: Nav's current (-1..1 along x: which way and how hard it streams).
+## [param boost] (0..1, a dash): thicker, up to twice as many and settings.dash_haze times
+## as strong.
 func track(at: Vector2, velocity: Vector2, tint: Color, settings: NavSettings,
-		current: Vector2 = Vector2.ZERO) -> void:
+		current: Vector2 = Vector2.ZERO, boost: float = 0.0) -> void:
 	global_position = at
 	var speed: float = velocity.length()
 	# Moving: a little; toward a sprint (or faster), up to all of it.
 	var moving: float = smoothstep(settings.trail_min_speed, settings.fly_speed, speed)
 	var fast: float = clampf(inverse_lerp(settings.fly_speed, settings.sprint_speed, speed), 0.0, 1.0)
-	var share: float = moving * lerpf(settings.trail_moving_share, 1.0, fast)
+	var share: float = maxf(moving * lerpf(settings.trail_moving_share, 1.0, fast), boost)
 	var on: bool = share > 0.02 and is_visible_in_tree()
 	var back: Vector3 = Vector3(-velocity.x, -velocity.y, 0.0).normalized() if speed > 1.0 else Vector3.UP
 	# The current: a steady push (felt once a particle's own speed has died down); smoke
@@ -103,9 +106,9 @@ func track(at: Vector2, velocity: Vector2, tint: Color, settings: NavSettings,
 			particles.emitting = on
 		if not on:
 			continue
-		particles.amount_ratio = share
+		particles.amount_ratio = share * lerpf(0.5, 1.0, boost)
 		process.direction = back
-		particles.modulate = Color(tint, float(pair[2]) * lerpf(0.75, 1.0, fast))
+		particles.modulate = Color(tint, minf(float(pair[2]) * lerpf(0.75, 1.0, fast) * lerpf(1.0, settings.dash_haze, boost), 1.0))
 
 
 ## Instead of bursts, a steady faint glow of the same bokeh and motes from [param at]
@@ -136,12 +139,14 @@ func glow(on: bool, at: Vector2, tint: Color, settings: NavSettings, current: Ve
 
 ## A one-off spray at [param at] (global): bokeh and motes flung out all round, tinted
 ## [param tint], swept off by [param current] as they slow (see [method track]).
-func burst(at: Vector2, tint: Color, settings: NavSettings, current: Vector2 = Vector2.ZERO) -> void:
+## [param strength]: its alphas × this (1: breaking free).
+func burst(at: Vector2, tint: Color, settings: NavSettings, current: Vector2 = Vector2.ZERO,
+		strength: float = 1.0) -> void:
 	_burst_root.global_position = at
 	_bokeh_process.gravity = Vector3(current.x, current.y, 0.0) * settings.release_bokeh_current + Vector3(0.0, -10.0, 0.0)
 	_burst_motes_process.gravity = Vector3(current.x, current.y, 0.0) * settings.trail_current_motes
-	_bokeh.modulate = Color(tint, settings.release_bokeh_alpha)
-	_burst_motes.modulate = Color(tint, settings.release_motes_alpha)
+	_bokeh.modulate = Color(tint, settings.release_bokeh_alpha * strength)
+	_burst_motes.modulate = Color(tint, settings.release_motes_alpha * strength)
 	for particles: GPUParticles2D in [_bokeh, _burst_motes]:
 		particles.restart()
 

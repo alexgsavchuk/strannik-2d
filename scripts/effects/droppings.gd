@@ -26,6 +26,10 @@ extends Node2D
 ## The item a poop is when picked up (none: they can't be taken). Lying poops can be
 ## hovered ("Poop", "Click to take") and clicked to take ([method take]).
 @export var pickup_item: ItemDefinition
+## Takeable ones (pickup_item set) give off this many small rising sparkles at a time while
+## they lie on the ground (LootSparkles, as hearts do), a hint that they can be taken.
+## 0: none.
+@export var sparkles: int = 3
 
 @export_group("Sound")
 ## Plays where one drops (positional), only if that is on screen.
@@ -68,8 +72,16 @@ func _ready() -> void:
 		else:
 			sprite.set_meta(&"interact_action", "")
 		add_child(sprite)
+		var glints: LootSparkles = null
+		if pickup_item != null and sparkles > 0 and texture != null:
+			glints = LootSparkles.new()
+			glints.name = "Sparkles"
+			var size: Vector2 = texture.get_size()
+			glints.position = Vector2(0.0, -(size.y * 0.5 - sink))  # its middle
+			glints.setup(sparkles, size * 0.45)  # (from all over it)
+			sprite.add_child(glints)
 		_items.append({"sprite": sprite, "active": false, "landed": false, "ground_y": 0.0,
-			"speed": 0.0, "age": 0.0, "size": 1.0, "next_steam": 0.0})
+			"speed": 0.0, "age": 0.0, "size": 1.0, "next_steam": 0.0, "sparkles": glints})
 
 
 ## Drops one from [param from], falling to the surface under it near [param ground] (the
@@ -90,6 +102,7 @@ func drop(from: Vector2, ground: Vector2, draw_z: int) -> void:
 		draw_z = int(hit.stand_z)  # the depth of what it lands on (a mesa's, or the ground's)
 	var item: Dictionary = _take()
 	var sprite: Sprite2D = item.sprite
+	_sparkle(item, false)  # (until it lands)
 	item.active = true
 	item.landed = false
 	item.ground_y = ground.y
@@ -113,6 +126,7 @@ func take(sprite: Sprite2D) -> bool:
 		if item.sprite == sprite and item.active:
 			item.active = false
 			sprite.visible = false
+			_sparkle(item, false)
 			return true
 	return false
 
@@ -122,6 +136,7 @@ func clear() -> void:
 	for item: Dictionary in _items:
 		item.active = false
 		(item.sprite as Sprite2D).visible = false
+		_sparkle(item, false)
 
 
 ## A free one, or else the oldest.
@@ -147,6 +162,7 @@ func _process(delta: float) -> void:
 				sprite.global_position.y = item.ground_y
 				item.landed = true
 				item.age = 0.0
+				_sparkle(item, true)
 				item.next_steam = _rng.randf_range(0.0, steam_interval.x)
 			continue
 		item.age = float(item.age) + delta
@@ -162,9 +178,17 @@ func _process(delta: float) -> void:
 		if age > lifetime:
 			var fade: float = (age - lifetime) / maxf(fade_time, 0.01)
 			sprite.modulate.a = 1.0 - fade
+			_sparkle(item, false)  # (fading away: no longer worth a hint)
 			if fade >= 1.0:
 				item.active = false
 				sprite.visible = false
+
+
+## Starts or stops [param item]'s sparkles (if it has them).
+func _sparkle(item: Dictionary, on: bool) -> void:
+	var glints: LootSparkles = item.get("sparkles")
+	if glints != null:
+		glints.set_on(on)
 
 
 func _on_screen(point: Vector2) -> bool:

@@ -15,8 +15,7 @@ const KEYS := {
 	# Flying (the soul in Nav): up and down; left and right are move_left / move_right.
 	&"fly_up": [KEY_W],
 	&"fly_down": [KEY_S],
-	# Nav: held by the dead, struggling free (hammered).
-	&"nav_struggle": [KEY_SPACE],
+	&"nav_dash": [KEY_SPACE],  # (a burst of speed; Space jumps only when alive)
 	&"debug_new_world": [KEY_N],
 	&"debug_rain": [KEY_T],
 	&"reload": [KEY_R],
@@ -24,10 +23,10 @@ const KEYS := {
 	# Testing: game speed up / down (DebugGameSpeed); the arrows are free of jump / crouch.
 	&"debug_speed_up": [KEY_UP],
 	&"debug_speed_down": [KEY_DOWN],
-	&"toggle_hud": [KEY_ESCAPE],
+	&"toggle_debug": [KEY_QUOTELEFT],  # (tilde / backtick: the test level's debug panels)
 	&"toggle_equipment": [KEY_E],
 	&"toggle_backpack": [KEY_B],
-	&"close_panels": [KEY_ESCAPE],
+	&"toggle_panels": [KEY_ESCAPE],  # (hides the open optional windows, or brings them back)
 	&"interact": [KEY_F],
 	&"quick_slot_1": [KEY_1], &"quick_slot_2": [KEY_2], &"quick_slot_3": [KEY_3],
 	&"quick_slot_4": [KEY_4], &"quick_slot_5": [KEY_5], &"quick_slot_6": [KEY_6],

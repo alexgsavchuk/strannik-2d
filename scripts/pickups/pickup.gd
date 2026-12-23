@@ -75,6 +75,7 @@ func _init() -> void:
 	_band.visible = false
 	_sprite.add_child(_band)
 	_twinkle = Sprite2D.new()
+	_twinkle.material = NightGlow.material()  # (bright at night too)
 	_twinkle.visible = false
 	_twinkle.z_index = SPARKLE_Z
 	_body.add_child(_twinkle)
@@ -357,27 +358,11 @@ func _setup_dots() -> void:
 			_dots.emitting = false
 		return
 	if _dots == null:
-		_dots = CPUParticles2D.new()
-		_dots.texture = dot_texture()
-		_dots.local_coords = false
-		_dots.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-		_dots.direction = Vector2.UP
-		_dots.spread = 15.0
-		var fade := Gradient.new()  # fading in, then out
-		fade.offsets = PackedFloat32Array([0.0, 0.25, 0.6, 1.0])
-		fade.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, 1), Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
-		_dots.color_ramp = fade
+		_dots = LootSparkles.new()  # (the same sparkles poops and berry bushes give off)
 		_dots.z_index = SPARKLE_Z
 		_body.add_child(_dots)
-	_dots.amount = definition.rise_dots
-	_dots.lifetime = definition.rise_dot_life
-	_dots.color = definition.rise_dot_color
-	_dots.scale_amount_min = definition.rise_dot_scale.x
-	_dots.scale_amount_max = definition.rise_dot_scale.y
-	_dots.initial_velocity_min = definition.rise_dot_speed.x
-	_dots.initial_velocity_max = definition.rise_dot_speed.y
-	_dots.gravity = Vector2(0.0, -20.0)
-	_dots.emission_rect_extents = Vector2(12.0, 8.0) * definition.scale
+	(_dots as LootSparkles).setup(definition.rise_dots, Vector2(12.0, 8.0) * definition.scale,
+		definition.rise_dot_color, definition.rise_dot_scale, definition.rise_dot_life, definition.rise_dot_speed)
 	_dots.restart()
 	_dots.emitting = true
 

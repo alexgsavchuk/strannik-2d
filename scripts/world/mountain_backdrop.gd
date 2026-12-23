@@ -23,9 +23,9 @@ const SHADER: Shader = preload("res://assets/shaders/mountains.gdshader")
 ## How far they fade into the sky (0: none), and how strongly they take the world's tint.
 @export_range(0.0, 1.0) var haze: float = 0.25
 @export var tint_power: float = 1.0
-## Extra darkening at night: the picture's colours × this at full night (eased by the
-## sky's star_amount, which Atmosphere sets).
-@export_range(0.0, 1.0) var night_dim: float = 0.45
+## Extra darkening at night: the picture's colours × this at full night (eased in as the
+## sun sets: Atmosphere's night_amount).
+@export_range(0.0, 1.0) var night_dim: float = 0.35
 
 var _last: Vector2 = Vector2.INF  # the camera's screen centre last frame
 ## Camera movement in screen px since the start, summed frame by frame at that frame's

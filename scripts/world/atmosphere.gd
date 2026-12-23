@@ -125,6 +125,8 @@ func _process(_delta: float) -> void:
 		&"sun_visibility": visibility,
 		&"world_tint": tint,
 		&"star_amount": lerpf(from.star_amount, to.star_amount, weight),
+		# How far below the horizon the sun is (0 day, 1 once it has fully set; clouds aside).
+		&"night_amount": 1.0 - _sun_visibility(day_progress),
 		&"moon_position": moon_position,
 		&"moon_angle": deg_to_rad(moon_lean) * clampf((0.5 - moon_position.x) * 2.0, -1.0, 1.0),
 		&"moon_visibility": moon_visibility,

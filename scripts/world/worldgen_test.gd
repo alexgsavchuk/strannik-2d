@@ -124,6 +124,28 @@ extends Node2D
 ## Each region's colour grade (WorldRegion tint, saturation, brightness) blends into the
 ## next one's over this many m either side of their border (half and half at it).
 @export var region_grade_blend: float = 30.0
+## In Nav the region grade eases away (Nav looks the same everywhere), at this rate (1/s),
+## and back on leaving.
+@export var region_grade_nav_rate: float = 1.5
+## Hills on the backdrop, in front of the far mountains (MountainBackdrop): the picture,
+## its parallax (share of the camera's movement, sideways and up/down), where its top sits
+## (share of the screen height; negative: above the screen's top, as the picture's hills
+## fill only its lower third), how far it may rise or sink (share), and its haze.
+@export var hills_texture: Texture2D = preload("res://assets/sky/hills.png")
+@export var hills_parallax: Vector2 = Vector2(0.12, 0.08)
+@export var hills_top_share: float = 0.07
+@export var hills_max_rise: float = 0.2
+@export_range(0.0, 1.0) var hills_haze: float = 0.15
+## Their colours × this at full night (the mountains' is 0.35; nearer and greener, they
+## went almost black at that).
+@export_range(0.0, 1.0) var hills_night_dim: float = 0.5
+## Hovering an NPC (to see its health bar): the box round each NPC that counts (px: width,
+## height up from its feet).
+@export var npc_hover_size: Vector2 = Vector2(90.0, 180.0)
+## Damage that sprays the most blood drops (BloodEffects.drops); less sprays fewer (a quick
+## sword hit about 10, a full heavy one about 25, a shot 18).
+@export var blood_full_damage: float = 26.0
+var _region_grade_off: float = 0.0  # 0..1: how much of the region grade is dropped (Nav)
 ## World px per meter (2026-12-08): the player is 1.73 m tall, a tile 0.64 m.
 @export var pixels_per_meter: float = 100.0
 ## Dead: how long (s) the body lies before the screen fades out, the fade, and the fade
@@ -231,6 +253,7 @@ var _nav_start: Variant = null
 ## What the region title shows while in Nav.
 var _nav_region: WorldRegion
 var _reticle_layer: CanvasLayer
+var _inspected: NpcController = null  # the NPC whose health bar hovering shows (see _update_inspected)
 var _ui_before_nav: Dictionary = {}  # the test HUD and others: were they shown
 var _bounds: Rect2 = Rect2()
 ## When (s, engine ticks) the player was last in combat (hit, fighting, or an enemy after
@@ -277,6 +300,8 @@ var _loot_check: LootCheck
 var _falling_leaves: FallingLeaves
 var _wind_motes: WindMotes
 var _mountains: MountainBackdrop
+var _hills: MountainBackdrop
+var _foreground_trees: ForegroundTrees
 
 
 func _ready() -> void:
@@ -289,7 +314,27 @@ func _ready() -> void:
 	_mountains.camera = _camera
 	$Background.add_child(_mountains)
 	$Background.move_child(_mountains, $Background/Sky.get_index() + 1)
-	_atmosphere.add_sky_users([_mountains.get_sky_material()])
+	# Nearer hills in front of them (the same kind of backdrop): moving more with the camera,
+	# less hazed.
+	_hills = MountainBackdrop.new()
+	_hills.name = "Hills"
+	_hills.texture = hills_texture
+	_hills.camera = _camera
+	_hills.parallax = hills_parallax
+	_hills.top_share = hills_top_share
+	_hills.max_rise = hills_max_rise
+	_hills.haze = hills_haze
+	_hills.night_dim = hills_night_dim
+	$Background.add_child(_hills)
+	$Background.move_child(_hills, _mountains.get_index() + 1)
+	_atmosphere.add_sky_users([_mountains.get_sky_material(), _hills.get_sky_material()])
+	# Big blurred trees in front of everything, rising into view when he is low.
+	_foreground_trees = ForegroundTrees.new()
+	_foreground_trees.name = "ForegroundTrees"
+	_foreground_trees.textures = _world.tree_textures
+	_foreground_trees.camera = _camera
+	_foreground_trees.surface_at = _surface_y
+	add_child(_foreground_trees)
 	_player.fell_out_of_world.connect(_respawn)
 	_npcs.npc_died.connect(_on_npc_died)
 	_npcs.npc_decapitated.connect(_on_npc_decapitated)
@@ -468,7 +513,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			weather.toggle_test_rain()
 	elif event.is_action_pressed(&"debug_level_up") and not _player.is_dead():
 		_play_level_up()
-	elif event.is_action_pressed(&"toggle_hud"):
+	elif event.is_action_pressed(&"toggle_debug"):
 		_hud.visible = not _hud.visible
 
 
@@ -526,6 +571,9 @@ func _mark_loot(key: Vector2i) -> void:
 		var berries: Variant = (node as Node2D).get_meta(&"forage_sprite") if (node as Node2D).has_meta(&"forage_sprite") else null
 		if is_instance_valid(berries):
 			(berries as CanvasItem).visible = not empty
+		var glints: Variant = (node as Node2D).get_meta(&"loot_sparkles") if (node as Node2D).has_meta(&"loot_sparkles") else null
+		if is_instance_valid(glints):
+			(glints as LootSparkles).set_on(not empty)  # (taken: no more hint)
 
 
 ## Where the "looted" check pops over a bush or crate: the optical middle of its picture
@@ -595,7 +643,9 @@ func _on_hit_landed(target: Node2D, hit: MeleeHit) -> void:
 		_impacts.hit_flare(hit.point, (target as CanvasItem).z_index, hit.heavy, hit.strength)
 	var target_rig: CanvasItem = target.get(&"rig") as CanvasItem
 	var draw_z: int = target.z_index + (target_rig.z_index if target_rig != null else 0)
-	_blood.bleed(hit.point, hit.direction, hit.strength, draw_z, target.z_index)
+	# How much blood: the damage done, as a share of blood_full_damage.
+	_blood.bleed(hit.point, hit.direction, hit.strength, draw_z, target.z_index, true,
+		float(hit.damage) / blood_full_damage)
 	_haze.add_blow(hit.point, hit.strength)
 	if target == _player:
 		_player_blood.add_hurt(hit.strength)  # much bloodier from blows taken
@@ -769,14 +819,56 @@ func _check_lunge() -> void:
 		_player.end_lunge()
 
 
-## Combat music stays on while an NPC is fighting the player (closing in counts, not only blows).
+## Combat music stays on while an NPC is after the player (closing in counts, not only
+## blows), and ends soon after no one is (MusicDirector.set_aggro).
 func _keep_combat_music() -> void:
 	for child: Node in _npcs.get_children():
 		var npc: NpcController = child as NpcController
 		if npc != null and npc.is_physics_processing() and npc.get_target() == _player:
-			_music.notify_hit()
+			_music.set_aggro(true)
 			_last_combat = _now()
 			return
+	_music.set_aggro(false)
+
+
+## The NPC (awake and alive) whose box
+## npc_hover_size (px, width × height up from its feet) holds world point
+## [param point] (roomier than its collision capsule, so arms and edges count), or null.
+## None in Nav.
+func _npc_at(point: Vector2) -> NpcController:
+	if _nav.active:
+		return null
+	for child: Node in _npcs.get_children():
+		var npc: NpcController = child as NpcController
+		if npc == null or not npc.is_physics_processing() or npc.is_dead():
+			continue
+		var feet: Vector2 = npc.global_position
+		var size: Vector2 = npc_hover_size * absf(npc.scale.y)
+		if absf(point.x - feet.x) < size.x * 0.5 and point.y < feet.y + 6.0 and point.y > feet.y - size.y:
+			return npc
+	return null
+
+
+## Hovering an NPC within touch distance (the reach a lootable can be looted from,
+## InteractionHover.reach from his chest to its middle) shows its health bar, neutral unless
+## it is fighting him (NpcController.set_inspected).
+func _update_inspected() -> void:
+	var npc: NpcController = null
+	var viewport: Viewport = get_viewport()
+	if viewport.gui_get_hovered_control() == null and not _player.is_dead():
+		npc = _npc_at(get_global_mouse_position())
+		if npc != null:
+			var chest: Vector2 = _player.global_position + _hover.chest_offset
+			var middle: Vector2 = npc.global_position + Vector2(0.0, -npc_hover_size.y * 0.5 * absf(npc.scale.y))
+			if middle.distance_to(chest) > _hover.reach:
+				npc = null
+	if npc == _inspected:
+		return
+	if is_instance_valid(_inspected):
+		_inspected.set_inspected(false)
+	_inspected = npc
+	if npc != null:
+		npc.set_inspected(true)
 
 
 func _now() -> float:
@@ -822,6 +914,8 @@ func _respawn() -> void:
 		_player.spawn_at(_spawn_point)
 	_camera.snap_to_target()
 	_mountains.reset_parallax()  # the mountains' height is measured from here
+	_hills.reset_parallax()
+	_foreground_trees.snap()
 
 
 # --- The endless world ---------------------------------------------------------------
@@ -874,8 +968,12 @@ func _process(_delta: float) -> void:
 	_game_hud.minimap.track(_focus())
 	_camera.zoom_scale = _nav.get_view_zoom() if _nav.active else 1.0  # Nav: wider when fast
 	_camera.offset = _nav.get_view_jitter()  # Nav: shaking while the dead hold him
+	_update_inspected()
+	# Nav: wiggling the mouse to break free doesn't swing the view.
+	_camera.look_scale = 0.0 if _nav.active and _nav.get_grip_count() > 0 else 1.0
 	# Nav: the music slows and deepens as he is dragged toward being lost.
 	_music.set_pitch(lerpf(nav_doom_pitch, 1.0, _nav.get_life()) if _nav.active else 1.0)
+	_region_grade_off = move_toward(_region_grade_off, 1.0 if _nav.active else 0.0, region_grade_nav_rate * _delta)
 	_update_region_grade(_focus().x)
 	if _nav.active:
 		_game_hud.region_title.show_region(null, false)  # no title at the top in Nav (announced on the way in)
@@ -906,10 +1004,12 @@ func _update_region_grade(x: float) -> void:
 	var other: float = 0.5 - 0.5 * smoothstep(0.0, maxf(region_grade_blend, 0.001), inside)
 	var here: WorldRegion = regions[posmod(index, regions.size())]
 	var next: WorldRegion = regions[posmod(index + (-1 if from_start < to_end else 1), regions.size())]
+	# Nav has no regional colours: the grade eases to none there (and back on leaving).
+	var plain: float = _region_grade_off
 	var material := filter.material as ShaderMaterial
-	material.set_shader_parameter(&"region_tint", here.tint.lerp(next.tint, other))
-	material.set_shader_parameter(&"region_saturation", lerpf(here.saturation, next.saturation, other))
-	material.set_shader_parameter(&"region_brightness", lerpf(here.brightness, next.brightness, other))
+	material.set_shader_parameter(&"region_tint", here.tint.lerp(next.tint, other).lerp(Color(1.0, 1.0, 1.0, 0.0), plain))
+	material.set_shader_parameter(&"region_saturation", lerpf(lerpf(here.saturation, next.saturation, other), 1.0, plain))
+	material.set_shader_parameter(&"region_brightness", lerpf(lerpf(here.brightness, next.brightness, other), 1.0, plain))
 
 
 ## Which region (its index: 0 around the spawn point, negative to the west) [param meters]
@@ -1274,7 +1374,7 @@ func _leave_nav() -> void:
 ## Shows (and runs) or hides (and pauses) the living: NPCs and pickups (and the falling
 ## leaves and wind motes).
 func _set_living_shown(shown: bool) -> void:
-	for node: Node2D in [_npcs, _pickups, _falling_leaves, _wind_motes]:
+	for node: Node2D in [_npcs, _pickups, _falling_leaves, _wind_motes, _foreground_trees]:
 		node.visible = shown
 		node.process_mode = Node.PROCESS_MODE_INHERIT if shown else Node.PROCESS_MODE_DISABLED
 	# His body: Nav shows a glowing copy of it, without what he held; the real one hides.
@@ -1550,8 +1650,8 @@ func _on_npc_decapitated(npc: NpcController) -> void:
 			return
 		var neck: Transform2D = npc.get_neck()
 		var draw_z: int = npc.z_index + npc.rig.z_index
-		# bleed() sends most drops back against its direction: spray them out of the neck.
-		_blood.bleed(neck.origin, -neck.x, lerpf(1.0, 0.25, float(i) / maxf(decapitation_spurts - 1, 1)),
+		# bleed() sends most drops along its direction: out of the neck.
+		_blood.bleed(neck.origin, neck.x, lerpf(1.0, 0.25, float(i) / maxf(decapitation_spurts - 1, 1)),
 				draw_z, npc.z_index, false)  # drops only: splats are for impacts
 		await get_tree().create_timer(decapitation_spurt_gap).timeout
 

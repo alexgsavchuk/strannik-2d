@@ -9,7 +9,8 @@ extends Node
 ## too. They notice him (already coming as they come into view), chase (turning only so
 ## fast, so they can be juked) and lunge, and grab on to his feet; each one holding slows
 ## him. Held by the legs, he is dragged down (faster the more hold on) and must hammer
-## nav_struggle to fill a ring around him and throw them all off; dragged all the way down,
+## wiggle the mouse to fill a ring around him and throw them all off (he flails, looking
+## about, jerked back and forth with the shakes); dragged all the way down,
 ## he is lost ([signal lost]). The screen darkens and greys as he sinks. Reaching his body he goes back into it
 ## ([signal returned]).
 ##
@@ -49,7 +50,27 @@ var _anchor: Node2D
 var _view_zoom: float = 1.0  # see get_view_zoom
 var _dragged: float = 0.0  # px dragged down while held (eases off while free); drag_depth: lost
 var _struggle: float = 0.0  # 0..1: the ring's fill (presses while held); full, they're thrown off
-var _ring_pop: float = 0.0  # 0..1: the ring's bounce after a press
+var _ring_pop: float = 0.0  # 0..1: the ring's bounce after a swing of the mouse
+## Wiggling (held): the cursor last frame (screen px), which way it went on each axis
+## (-1, 0, 1), and how far it has gone that way since it last turned.
+var _wiggle_last: Vector2 = Vector2(NAN, NAN)
+var _wiggle_dir: Vector2 = Vector2.ZERO
+var _wiggle_run: Vector2 = Vector2.ZERO
+var _wiggle_offset: Vector2 = Vector2.ZERO  # how far the shakes have jerked the soul (world px)
+var _wiggle_applied: Vector2 = Vector2.ZERO  # (the body's share of it, already added to its position)
+## Dashing (nav_dash): time left of the burst, of the cooldown, the thicker haze (0..1)
+## and the cooldown ring's strength.
+var _dash_left: float = 0.0
+var _dash_cooldown: float = 0.0
+var _dash_haze: float = 0.0
+var _dash_ring: float = 0.0
+var _flail: float = 0.0  # 0..1: how much he flails (held)
+## His motion last frame (global position, velocity), for the holders' swinging.
+var _pivot_last: Vector2 = Vector2(NAN, NAN)
+var _pivot_vel: Vector2 = Vector2.ZERO
+var _flail_time: float = 0.0
+var _look_timer: float = 0.0  # till he looks the other way
+var _look_head: float = 0.0  # where his head tips now (rad)
 var _was_held: bool = false  # (a new grab starts the ring empty)
 var _release_glow: Sprite2D  # breaking free: a flash of Nav's blue
 var _release_time: float = INF  # since the last break (INF: none showing)
@@ -386,6 +407,15 @@ func enter(soul_snapshot: Dictionary, start: Vector2, body_at: Vector2, slain: A
 	_struggle = 0.0
 	_was_held = false
 	_ring_pop = 0.0
+	_wiggle_last = Vector2(NAN, NAN)
+	_wiggle_offset = Vector2.ZERO
+	_wiggle_applied = Vector2.ZERO
+	_dash_left = 0.0
+	_dash_cooldown = 0.0
+	_dash_haze = 0.0
+	_dash_ring = 0.0
+	_flail = 0.0
+	_pivot_last = Vector2(NAN, NAN)
 	_release_time = INF
 	_release_glow.visible = false
 	_grip_effect = 0.0
@@ -726,16 +756,6 @@ func restart_unfold() -> void:
 		_unfold_step(0.0)
 
 
-## The first key bound to [param action] ("Space"), for the words on screen.
-static func _key_name(action: StringName) -> String:
-	for event: InputEvent in InputMap.action_get_events(action):
-		var key := event as InputEventKey
-		if key != null:
-			var code: Key = key.physical_keycode if key.keycode == KEY_NONE else key.keycode
-			return OS.get_keycode_string(code)
-	return String(action)
-
-
 func _is_unfolding() -> bool:
 	return _unfold_clock != INF
 
@@ -872,15 +892,21 @@ func _process(delta: float) -> void:
 	_update_screams(delta)
 	var zoom: float = to_screen.get_scale().x
 	var pop: float = sin(minf(_ring_pop, 1.0) * PI * 0.5)  # (eased: a quick swell, a soft settle)
-	_pointer.ring_at(to_screen * _soul_center(), settings.ring_radius * zoom * (1.0 + settings.ring_pop * pop),
+	# (Where he'd be without the wiggles' jerks: only he moves with them, not the ring.)
+	_pointer.ring_at(to_screen * (_soul_center() - _wiggle_applied), settings.ring_radius * zoom * (1.0 + settings.ring_pop * pop),
 		_struggle, _ring_alpha, settings.grip_text, roundi(float(settings.grip_text_size) * zoom),
-		settings.ring_width, pop, settings.grip_subtext.format({"key": _key_name(&"nav_struggle")}),
+		settings.ring_width, pop, settings.grip_subtext,
 		roundi(float(settings.grip_subtext_size) * zoom))
 	if held:
 		_held_fade = maxf(_held_fade, smoothstep(0.0, 1.0, _held_time / maxf(settings.grip_text_fade, 0.01)))
 	else:
 		_held_fade = move_toward(_held_fade, 0.0, settings.grip_text_revert * delta)
 	_pointer.held_fade = _held_fade
+	# The dash's cooldown ring: while it comes back (not while held: the struggle ring shows).
+	var cooling: bool = _dash_cooldown > 0.0 and not held and not _done
+	_dash_ring = move_toward(_dash_ring, 1.0 if cooling else 0.0, settings.dash_ring_fade * delta)
+	_pointer.cooldown_at(to_screen * (_soul_center() - _wiggle_applied), settings.dash_ring_radius * zoom,
+		1.0 - _dash_cooldown / maxf(settings.dash_cooldown, 0.01), _dash_ring, settings.dash_ring_width)
 	_drift(delta)
 
 
@@ -1158,14 +1184,19 @@ func _move_soul(delta: float, holding: int) -> void:
 	if wanted.length() > 1.0:
 		wanted = wanted.normalized()
 	var can_act: bool = not _done and not _is_unfolding()
-	# Held: each nav_struggle press fills the ring.
-	if Input.is_action_just_pressed(&"nav_struggle") and can_act and holding > 0:
-		_struggle_press()
-	holding = get_grip_count()  # (a press may have thrown them all off)
+	# Held: each swing of the mouse fills the ring (and jerks him about).
+	_wiggle(delta, can_act and holding > 0)
+	holding = get_grip_count()  # (a swing may have thrown them all off)
 	holding = mini(holding, maxi(s.max_counted_souls, 1))  # (never more than this many count)
 	var share: float = 1.0 if holding == 0 else maxf(1.0 - s.first_soul_slow - s.slow_per_soul * float(holding - 1),
 		s.min_speed_share)
 	var top_speed: float = s.sprint_speed if Input.is_action_pressed(&"run") else s.fly_speed
+	# Dashing: a burst of speed, then a cooldown (free only).
+	_dash_left = maxf(_dash_left - delta, 0.0)
+	_dash_cooldown = maxf(_dash_cooldown - delta, 0.0)
+	_dash_haze = move_toward(_dash_haze, 0.0, s.dash_haze_fade * delta) if _dash_left <= 0.0 else 1.0
+	if Input.is_action_just_pressed(&"nav_dash") and can_act and holding == 0 and _dash_cooldown <= 0.0:
+		_dash(wanted)
 	var pull: float = 0.0
 	if holding > 0:
 		# Held by the legs: dragged down, still flying, but slower the more hold on.
@@ -1174,11 +1205,18 @@ func _move_soul(delta: float, holding: int) -> void:
 	else:
 		# Pushing, it gets up to speed quickly; let go, it drifts on a little.
 		var rate: float = s.fly_accel if wanted != Vector2.ZERO else s.drift_decel
-		_velocity = _velocity.move_toward(wanted * top_speed * share, rate * delta)
+		if _dash_left > 0.0:
+			# Dashing: holding its speed, bending a little toward where he steers.
+			var way: Vector2 = _velocity.normalized().slerp(wanted, minf(2.0 * delta, 1.0)) if wanted != Vector2.ZERO else _velocity.normalized()
+			_velocity = way.normalized() * maxf(_velocity.length(), s.dash_speed)
+		else:
+			_velocity = _velocity.move_toward(wanted * top_speed * share, rate * delta)
 	# Held, the drag adds up and the ring slowly empties; free, the drag eases off.
 	if holding > 0 and not _was_held:
 		_struggle = 0.0
 		_held_time = 0.0
+		_wiggle_dir = Vector2.ZERO
+		_wiggle_run = Vector2.ZERO
 		gripped.emit()
 	if holding > 0:
 		_held_time += delta
@@ -1213,12 +1251,17 @@ func _move_soul(delta: float, holding: int) -> void:
 	at.y = maxf(at.y, top_limit)
 	if at.y > bottom_limit and holding == 0:
 		at.y = maxf(move_toward(at.y, bottom_limit, 400.0 * delta), bottom_limit)
+	# Jerked back and forth by the shakes, only a little as a whole (only what changed since
+	# last frame; the rest swings his legs, see _swim_player).
+	var jerk: Vector2 = _wiggle_offset * s.wiggle_body_share
+	at += jerk - _wiggle_applied
+	_wiggle_applied = jerk
 	_soul.position = at
 	_anchor.global_position = _anchor.global_position.lerp(at, 1.0 - exp(-5.0 * delta))
 	_update_view_zoom(delta)
 	_swim_player(delta)
 	_spin_soul(delta)
-	_trail.track(_feet_of(_soul), _velocity, _soul_tint(at).lightened(0.3), s, _current())
+	_trail.track(_feet_of(_soul), _velocity, _soul_tint(at).lightened(0.3), s, _current(), _dash_haze)
 
 
 ## The player's soul swims toward the mouse (see _swim): it faces the cursor's side and
@@ -1230,10 +1273,39 @@ func _swim_player(delta: float) -> void:
 	var middle: Vector2 = _soul.global_position + Vector2(0.0, lerpf(_soul.top, _soul.bottom, 0.4) * absf(_soul.global_scale.y))
 	var to_cursor: Vector2 = _cursor() - middle
 	var distance: float = to_cursor.length()
-	if absf(to_cursor.x) > s.face_margin and distance > s.aim_dead_zone and not _is_unfolding():
+	# (Held, he looks about on his own: see below.)
+	if absf(to_cursor.x) > s.face_margin and distance > s.aim_dead_zone and not _is_unfolding() and get_grip_count() == 0:
 		_soul.facing = 1 if to_cursor.x > 0.0 else -1
 	var pull: float = smoothstep(s.aim_dead_zone, s.aim_full, distance)
-	_swim(_soul, _swim_state, to_cursor, _velocity.length(), delta, true, pull)
+	var held: bool = get_grip_count() > 0 and not _done and not _is_unfolding()
+	_flail = move_toward(_flail, 1.0 if held else 0.0, s.flail_blend * delta)
+	if _flail <= 0.0:
+		_swim(_soul, _swim_state, to_cursor, _velocity.length(), delta, true, pull)
+		return
+	# Held: upright (pulled down by the legs, reaching up), not turning after the cursor;
+	# looking back and forth at random and thrashing his arms.
+	_flail_time += delta
+	_look_timer -= delta
+	if held and _look_timer <= 0.0:
+		_look_timer = _rng.randf_range(s.look_turn_time.x, s.look_turn_time.y)
+		if _rng.randf() < 0.75:
+			_soul.facing = -_soul.facing
+		_look_head = _rng.randf_range(-s.flail_head, s.flail_head)
+	var toward: Vector2 = to_cursor.lerp(Vector2(_wiggle_offset.x * 0.5, -200.0), _flail)
+	_swim(_soul, _swim_state, toward, _velocity.length(), delta, true, lerpf(pull, 1.0, _flail))
+	var t: float = _flail_time * TAU * s.flail_rate
+	var thrash: float = sin(t) * 0.7 + sin(t * 1.9 + 1.3) * 0.3
+	# Arms up over his head, thrashing there.
+	_soul.arm_swing = lerpf(_soul.arm_swing, s.flail_arm_raise + thrash * s.flail_arms, _flail)
+	_soul.arm_split = lerpf(_soul.arm_split, sin(t * 1.4 + 2.0) * s.flail_split, _flail)
+	_soul.head_bend = lerpf(_soul.head_bend, _look_head + 0.15 * sin(t * 0.7), _flail)
+	# The shakes swing his waist and legs (his feet going the way he is shaken, the knees
+	# trailing), his chest barely.
+	var side: float = float(_soul.facing)
+	var leg_swing: float = -side * _wiggle_offset.x * s.wiggle_leg_bend * _flail
+	_soul.thigh_bend += leg_swing
+	_soul.knee_bend += absf(leg_swing) * 0.4
+	_soul.torso_bend += side * _wiggle_offset.x * 0.0025 * _flail
 
 
 static func _new_swim() -> Dictionary:
@@ -1300,9 +1372,44 @@ func _cursor() -> Vector2:
 	return viewport.get_canvas_transform().affine_inverse() * viewport.get_mouse_position()
 
 
-## A press while held: the ring fills a little and pops; full, he breaks free.
-func _struggle_press() -> void:
-	_struggle = minf(_struggle + settings.struggle_gain, 1.0)
+## Follows the cursor (screen px) each frame. While [param held]: every time it turns back
+## on an axis after going at least wiggle_swing_min px one way, that swing counts
+## (_struggle_press, by its length); and the soul is jerked along with its movement. Free,
+## the jerk eases away.
+func _wiggle(delta: float, held: bool) -> void:
+	var viewport: Viewport = _soul.get_viewport()
+	var mouse: Vector2 = viewport.get_mouse_position()
+	var moved: Vector2 = Vector2.ZERO if is_nan(_wiggle_last.x) else mouse - _wiggle_last
+	_wiggle_last = mouse
+	_wiggle_step(moved, delta, held, maxf(viewport.get_canvas_transform().get_scale().x, 0.01))
+
+
+## One frame of wiggling: the cursor moved [param moved] screen px (the view at
+## [param zoom]).
+func _wiggle_step(moved: Vector2, delta: float, held: bool, zoom: float) -> void:
+	var s: NavSettings = settings
+	if held:
+		for axis: int in 2:
+			var step: float = moved[axis]
+			if absf(step) < 0.5:
+				continue
+			var way: float = signf(step)
+			if way != _wiggle_dir[axis]:
+				if _wiggle_dir[axis] != 0.0 and _wiggle_run[axis] >= s.wiggle_swing_min:
+					_struggle_press(minf(_wiggle_run[axis] / maxf(s.wiggle_swing_full, 1.0), s.wiggle_gain_cap))
+				_wiggle_dir[axis] = way
+				_wiggle_run[axis] = 0.0
+			_wiggle_run[axis] += absf(step)
+		_wiggle_offset += moved * s.wiggle_follow / zoom
+		_wiggle_offset = _wiggle_offset.limit_length(s.wiggle_max)
+	_wiggle_offset = _wiggle_offset.lerp(Vector2.ZERO, 1.0 - exp(-s.wiggle_return * delta))
+
+
+## A swing of the mouse while held ([param strength]: its length against
+## wiggle_swing_full): the ring fills by that much of struggle_gain and pops; full, he
+## breaks free.
+func _struggle_press(strength: float = 1.0) -> void:
+	_struggle = minf(_struggle + settings.struggle_gain * strength, 1.0)
 	_ring_pop = 1.0
 	if _struggle >= 1.0:
 		_break_free()
@@ -1342,6 +1449,22 @@ func _break_free() -> void:
 		_recenter_time = 0.0
 
 
+## A dash: a burst to dash_speed along [param wanted] (where he steers), else toward the
+## cursor, else the way he faces; a spray of light and a thicker haze; the cooldown starts.
+func _dash(wanted: Vector2) -> void:
+	var s: NavSettings = settings
+	var way: Vector2 = wanted
+	if way == Vector2.ZERO:
+		var to_cursor: Vector2 = _cursor() - _soul_center()
+		way = to_cursor if to_cursor.length() > s.aim_dead_zone else Vector2(float(_soul.facing), 0.0)
+	way = way.normalized()
+	_velocity = way * maxf(s.dash_speed, _velocity.dot(way))
+	_dash_left = s.dash_time
+	_dash_cooldown = s.dash_cooldown
+	_dash_haze = 1.0
+	_trail.burst(_feet_of(_soul), _soul_tint(_soul.position).lightened(0.4), s, _current(), s.dash_burst)
+
+
 ## The middle of the soul's body (global).
 func _soul_center() -> Vector2:
 	return _soul.to_global(Vector2(0.0, lerpf(_soul.top, _soul.bottom, 0.4)))
@@ -1358,6 +1481,8 @@ func _move_shades(delta: float) -> void:
 	var soul_turn: float = float(_swim_state.heading)
 	var feet: Vector2 = hip + (_soul.to_global(Vector2(0.0, _soul.bottom * 0.92)) - hip) 			.rotated(angle_difference(soul_turn, float(_swim_state.legs)))
 	var trail: Vector2 = (feet - hip).normalized() if feet.distance_to(hip) > 1.0 else Vector2.DOWN
+	# (The whole jerk swings them: his body takes only a share of it, his legs the rest.)
+	var pivot_accel: Vector2 = _pivot_accel(hip + _wiggle_offset - _wiggle_applied, delta)
 	var slot: int = 0
 	for shade: Dictionary in _shades:
 		if shade.state == State.GRAB:
@@ -1407,8 +1532,12 @@ func _move_shades(delta: float) -> void:
 				var speed: float = vel.length()
 				var heading: Vector2 = vel / speed if speed > 5.0 else want
 				var off: float = heading.angle_to(want)
-				heading = heading.rotated(clampf(off, -s.chase_turn * delta, s.chase_turn * delta))
-				var goal: float = _shade_speed(shade) * lerpf(1.0, s.pivot_slow, smoothstep(0.9, 2.4, absf(off)))
+				# Close to him they zero in: turning harder and keeping up with him.
+				var close: float = 1.0 - smoothstep(s.chase_lead_near * 0.5, s.chase_lead_near, distance)
+				var turn: float = s.chase_turn * lerpf(1.0, s.chase_turn_near, close)
+				heading = heading.rotated(clampf(off, -turn * delta, turn * delta))
+				var own: float = lerpf(_shade_speed(shade), maxf(_shade_speed(shade), _velocity.length() * s.chase_near_match), close)
+				var goal: float = own * lerpf(1.0, s.pivot_slow, smoothstep(0.9, 2.4, absf(off)) * (1.0 - close))
 				# Now and then a sudden burst after him (easing off at its end).
 				var burst: float = _chase_burst(shade, delta)
 				goal *= lerpf(1.0, s.chase_burst_boost, burst)
@@ -1419,8 +1548,12 @@ func _move_shades(delta: float) -> void:
 				elif distance < s.lunge_range:
 					shade.state = State.LUNGE
 					shade.timer = s.lunge_time
-					vel = to_soul.normalized() * s.lunge_speed
+					vel = (_lunge_target(feet, pos) - pos).normalized() * _lunge_speed()
 			State.LUNGE:
+				# Steering after him on the way, aiming where he'll be.
+				var want_lunge: Vector2 = _lunge_target(feet, pos) - pos
+				var lunge_turn: float = clampf(vel.angle_to(want_lunge), -s.lunge_turn * delta, s.lunge_turn * delta)
+				vel = vel.normalized().rotated(lunge_turn) * move_toward(vel.length(), _lunge_speed(), 3000.0 * delta)
 				if shade.timer <= 0.0:
 					shade.state = State.REST
 					shade.timer = s.lunge_rest
@@ -1439,8 +1572,11 @@ func _move_shades(delta: float) -> void:
 				var spread: int = int(shade.get("slot", 0))
 				var fan: float = float((spread + 1) / 2) * s.grip_fan * (1.0 if spread % 2 == 1 else -1.0)
 				fan += sin(_time * 1.3 + float(shade.phase)) * 0.12
-				var grip: Vector2 = (shade.grip as Vector2).slerp(trail.rotated(fan), 1.0 - exp(-4.0 * delta))
-				shade.grip = grip
+				var rest: Vector2 = (shade.grip as Vector2).slerp(trail.rotated(fan), 1.0 - exp(-4.0 * delta))
+				shade.grip = rest
+				# Swinging from his feet like a pendulum as he is jerked about.
+				var grip: Vector2 = rest.rotated(_swing_holder(shade, rest, pivot_accel, delta))
+				shade["hang"] = grip
 				# Its arms stretched out over its head to his ankle (each its own foot): it
 				# hangs at its fan angle (see _swim below), its hips an arm's stretch out from
 				# the ankle (hip to shoulder plus the arm's length), with a small, capped
@@ -1456,16 +1592,20 @@ func _move_shades(delta: float) -> void:
 				var follow: float = lerpf(1.0 - exp(-14.0 * delta), 1.0, smoothstep(0.0, 0.35, float(shade.held)))
 				pos = pos.lerp(goal, follow)
 				vel = _velocity
-		# Grabbing: close enough while chasing or lunging.
-		if (shade.state == State.CHASE or shade.state == State.LUNGE) and distance < s.grab_radius \
-				and not _done:
+		# Grabbing: close enough while chasing, lunging or resting after a lunge, anywhere along
+		# this frame's movement (his and its), so a fast pass still counts.
+		var can_grab: bool = shade.state == State.CHASE or shade.state == State.LUNGE or shade.state == State.REST
+		if can_grab and not _done and _closest_pass(-to_soul, (vel - _velocity) * delta) < s.grab_radius:
 			shade.state = State.GRAB
 			shade.held = 0.0
 			if not shade.get("pulsed", false):  # (each soul's first grab only)
 				shade["pulsed"] = true
 				_pulse(settings.grab_pulse_strength, settings.grab_pulse_time)
 			shade["fix"] = Vector2.ZERO
+			shade["swing"] = 0.0
+			shade["swing_vel"] = 0.0
 			shade.grip = (pos - feet).normalized() if pos.distance_to(feet) > 1.0 else trail
+			shade["hang"] = shade.grip
 			shade["slot"] = slot
 			slot += 1
 		if shade.state != State.GRAB:
@@ -1508,12 +1648,68 @@ func _move_shades(delta: float) -> void:
 		# Swimming as the player's soul does: head along its motion (holding on: toward his
 		# feet, still stroking, so it trails him like a swimmer).
 		if holding:
-			_swim(body, shade.swim, -(shade.grip as Vector2), s.fly_speed, delta)
+			_swim(body, shade.swim, -(shade.get("hang", shade.grip) as Vector2), s.fly_speed, delta)
 		else:
 			_swim(body, shade.swim, vel, vel.length(), delta)
 		_sway_shade_arms(shade, body, vel, delta)  # (holding on, its reach overrides them)
 		body.set_strength(s.shade_alpha * float(shade.shown))
 		_trail_of(body).track(_feet_of(body), vel, _soul_tint(pos).lightened(0.3), s, _current())
+
+
+## Where a lunging soul aims: his feet where they will be by the time it gets there (at most
+## half a second ahead).
+func _lunge_target(feet: Vector2, pos: Vector2) -> Vector2:
+	var lead: float = clampf(pos.distance_to(feet) / maxf(_lunge_speed(), 1.0), 0.0, 0.5)
+	return feet + _velocity * lead
+
+
+## A lunge's speed: lunge_speed, or faster than he flies (lunge_outpace × his speed).
+func _lunge_speed() -> float:
+	return maxf(settings.lunge_speed, _velocity.length() * settings.lunge_outpace)
+
+
+## How close (px) a soul gets to his feet this frame: it starts [param from] them and moves
+## [param moved] px relative to them.
+static func _closest_pass(from: Vector2, moved: Vector2) -> float:
+	var length_sq: float = moved.length_squared()
+	if length_sq < 0.0001:
+		return from.length()
+	var t: float = clampf(-from.dot(moved) / length_sq, 0.0, 1.0)
+	return (from + moved * t).length()
+
+
+## His acceleration (px/s², global, capped at grip_swing_accel_max) from where he is now,
+## [param at], and his last frames.
+func _pivot_accel(at: Vector2, delta: float) -> Vector2:
+	if is_nan(_pivot_last.x) or delta <= 0.0:
+		_pivot_last = at
+		_pivot_vel = Vector2.ZERO
+		return Vector2.ZERO
+	var vel: Vector2 = (at - _pivot_last) / delta
+	var accel: Vector2 = (vel - _pivot_vel) / delta
+	_pivot_last = at
+	_pivot_vel = vel
+	return accel.limit_length(settings.grip_swing_accel_max)
+
+
+## One frame of a holding soul's pendulum swing (see grip_swing_*): [param rest] its
+## place's direction from his feet, [param accel] his acceleration. Returns its swing (rad).
+func _swing_holder(shade: Dictionary, rest: Vector2, accel: Vector2, delta: float) -> float:
+	var s: NavSettings = settings
+	var swing: float = float(shade.get("swing", 0.0))
+	var spin: float = float(shade.get("swing_vel", 0.0))
+	var dir: Vector2 = rest.rotated(swing)
+	var tangent := Vector2(-dir.y, dir.x)  # the way a growing swing moves it
+	# (In his frame, his acceleration pushes it the other way.)
+	var push: float = -accel.dot(tangent) / maxf(s.grip_swing_length, 1.0)
+	spin += (push - s.grip_swing_stiffness * swing - s.grip_swing_damping * spin) * delta
+	swing += spin * delta
+	if absf(swing) > s.grip_swing_max:
+		swing = clampf(swing, -s.grip_swing_max, s.grip_swing_max)
+		spin *= -0.3  # (a soft knock back at the end of its swing)
+	shade["swing"] = swing
+	shade["swing_vel"] = spin
+	return swing
 
 
 ## A soul of the slain's arms: more or less at its sides, swaying a little with its turns

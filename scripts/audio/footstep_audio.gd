@@ -27,6 +27,13 @@ extends SoundPool
 ## strength; less for a weaker stomp), pitched lower. Plays even right after another impact.
 @export var stomp_boost_db: float = 6.0
 @export var stomp_pitch: Vector2 = Vector2(0.7, 0.82)
+## The stomp landing's own sound (the user's stomp.wav, since 2026-12-22), played instead
+## of the impact sound: its volume at full strength (less for a weaker stomp, by
+## stomp_soft_db at none) and pitch range. None: the impact sound as above.
+@export var stomp_sound: AudioStream = preload("res://assets/audio/combat/stomp.wav")
+@export var stomp_volume_db: float = -2.0
+@export var stomp_soft_db: float = 6.0
+@export var stomp_sound_pitch: Vector2 = Vector2(0.95, 1.05)
 @export_group("Jump")
 @export var jump_sound: AudioStream
 @export var jump_volume_db: float = -9.0
@@ -60,10 +67,15 @@ func play_impact(at: Vector2, strength: float, volume_offset_db: float = 0.0) ->
 ## A jump at [param at] (world), at a slightly random pitch.
 ## A stomp landing at [param at] with [param strength] 0..1: louder and deeper than a landing.
 func play_stomp(at: Vector2, strength: float) -> void:
+	var s: float = clampf(strength, 0.0, 1.0)
+	if stomp_sound != null:
+		_impact_time = Time.get_ticks_msec() / 1000.0
+		play(stomp_sound, at, stomp_volume_db - stomp_soft_db * (1.0 - s),
+			_rng.randf_range(stomp_sound_pitch.x, stomp_sound_pitch.y))
+		return
 	if impact_sound == null:
 		return
 	_impact_time = Time.get_ticks_msec() / 1000.0
-	var s: float = clampf(strength, 0.0, 1.0)
 	play(impact_sound, at, impact_volume_db.y + lerpf(0.0, stomp_boost_db, s),
 		_rng.randf_range(stomp_pitch.x, stomp_pitch.y))
 

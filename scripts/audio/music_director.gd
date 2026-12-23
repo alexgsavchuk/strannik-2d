@@ -7,8 +7,9 @@ extends Node
 ## out is paused, not stopped, so it picks up where it left off when it comes back.
 ##
 ## [b]Combat:[/b] [method notify_hit] (a blow landed on an enemy) starts combat;
-## [method notify_hit] and [method notify_swing] keep it going. It ends
-## [member combat_timeout] s after the last of them. [member combat_music] starts at a random
+## [method notify_hit] and [method notify_swing] keep it going, and so does anyone being
+## after the player ([method set_aggro], which starts it too): it never ends while someone
+## is. Once no one is, it ends [member combat_timeout] s after the last hit or swing. [member combat_music] starts at a random
 ## point in the track when combat starts, fading in over the day/night track (which pauses);
 ## [member combat_linger] s after combat ends it fades out and the day/night track fades
 ## back in where it left off. Combat starting again before then keeps it playing.
@@ -51,12 +52,12 @@ extends Node
 @export var combat_music: AudioStream
 @export var combat_volume_db: float = -9.0
 ## Combat ends this long (s) after the last hit or swing.
-@export var combat_timeout: float = 4.0
+@export var combat_timeout: float = 1.5
 ## After combat ends, the combat music keeps playing this long (s), then fades out over
 ## combat_fade_out (s). It fades in over combat_fade_in (s).
-@export var combat_linger: float = 3.0
-@export var combat_fade_in: float = 1.5
-@export var combat_fade_out: float = 5.0
+@export var combat_linger: float = 0.5
+@export var combat_fade_in: float = 0.35
+@export var combat_fade_out: float = 3.0
 ## The random start point is at least this long (s) before the track's end.
 @export var combat_start_margin: float = 30.0
 
@@ -122,6 +123,7 @@ var _clock: float = 0.0
 var _in_combat: bool = false
 var _last_action: float = -INF  # _clock of the last hit or swing in combat
 var _combat_end: float = -INF  # _clock when combat last ended
+var _aggro: bool = false  # someone is after the player (set_aggro)
 var _owl_timer: float = INF
 
 
@@ -154,6 +156,14 @@ func notify_hit() -> void:
 			_start_at_random(_combat)
 
 
+## Whether anyone is after the player now (the level checks a few times a second). On:
+## starts combat or keeps it going; combat can't end while it is.
+func set_aggro(on: bool) -> void:
+	_aggro = on
+	if on:
+		notify_hit()
+
+
 ## A swing: keeps combat going (it doesn't start it).
 func notify_swing() -> void:
 	if _in_combat:
@@ -171,6 +181,7 @@ func set_nav(on: bool) -> void:
 	_nav_on = on
 	if on:
 		_in_combat = false
+		_aggro = false
 		_combat_end = -INF
 		if _nav.player.stream != null:
 			_nav.player.stop()
@@ -223,7 +234,9 @@ func _process(delta: float) -> void:
 				_fade(track, 0.0, _silent_fade)
 			_update(track, delta)
 		return
-	if _in_combat and _clock - _last_action >= combat_timeout:
+	if _aggro and _in_combat:
+		_last_action = _clock
+	if _in_combat and not _aggro and _clock - _last_action >= combat_timeout:
 		_in_combat = false
 		_combat_end = _clock
 	var combat_on: bool = _in_combat or _clock - _combat_end < combat_linger

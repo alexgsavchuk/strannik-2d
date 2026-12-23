@@ -23,6 +23,8 @@ extends Camera2D
 ## share and its limit at a full aim.
 @export_range(0.0, 1.0) var aim_look_ahead: float = 0.38
 @export var aim_max_look_ahead: Vector2 = Vector2(560.0, 320.0)
+## How quickly (1/s) the look-ahead eases off and back when look_scale changes.
+@export var look_scale_sharpness: float = 4.0
 ## How quickly the camera catches up (1/s).
 @export var follow_sharpness: float = 7.0
 ## Page Up/Down zoom speed.
@@ -78,6 +80,10 @@ extends Camera2D
 
 ## Set by others each frame (e.g. Nav widening the view with speed): the zoom × this.
 var zoom_scale: float = 1.0
+## Set by others each frame (e.g. Nav while the dead hold him, so wiggling the mouse
+## doesn't swing the view): the look-ahead × this, eased.
+var look_scale: float = 1.0
+var _look_scale: float = 1.0
 var _user_zoom: float = 1.0
 var _move_zoom: float = 1.38
 var _zoom_velocity: float = 0.0
@@ -116,7 +122,8 @@ func _follow(delta: float) -> void:
 	var reach: float = float(target.call(&"get_aim_reach")) if target.has_method(&"get_aim_reach") else 0.0
 	_aim_reach = lerpf(_aim_reach, reach, 1.0 - exp(-6.0 * delta))
 	var limit: Vector2 = max_look_ahead.lerp(aim_max_look_ahead, _aim_reach)
-	var ahead: Vector2 = (from_center * lerpf(look_ahead, aim_look_ahead, _aim_reach) / zoom.x).clamp(-limit, limit)
+	_look_scale = lerpf(_look_scale, look_scale, 1.0 - exp(-look_scale_sharpness * delta))
+	var ahead: Vector2 = (from_center * lerpf(look_ahead, aim_look_ahead, _aim_reach) / zoom.x).clamp(-limit, limit) * _look_scale
 	var goal: Vector2 = _target_position() + target_offset + ahead
 	if _showcase > 0.0:
 		goal = goal.lerp(_showcase_point, showcase_pull * _showcase)

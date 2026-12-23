@@ -32,9 +32,9 @@ uniform float moon_halo : hint_range(0.0, 1.0) = 0.0;
 uniform float moon_diffuse : hint_range(0.0, 1.0) = 0.0;
 uniform float moon_diffuse_radius = 230.0;
 uniform float moon_diffuse_brightness : hint_range(0.0, 1.0) = 0.32;
-uniform float moon_halo_radius = 190.0;
-uniform float moon_halo_width = 16.0;
-uniform float moon_halo_brightness : hint_range(0.0, 1.0) = 0.08;
+uniform float moon_halo_radius = 135.0;
+uniform float moon_halo_width = 11.0;
+uniform float moon_halo_brightness : hint_range(0.0, 1.0) = 0.07;
 // The glow around it.
 uniform float moon_glow : hint_range(0.0, 1.0) = 0.28;
 

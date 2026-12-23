@@ -793,6 +793,13 @@ func _guard_break_time() -> float:
 
 
 ## Who it is fighting (null: no one).
+## Shows its health bar while [param on] (the player hovering it close by), even at full
+## health; neutral-coloured unless it is fighting (HealthBar.set_inspected).
+func set_inspected(on: bool) -> void:
+	if _health_bar != null:
+		_health_bar.set_inspected(on and not is_dead(), health, max_health)
+
+
 func get_target() -> Node2D:
 	return _target if is_instance_valid(_target) else null
 

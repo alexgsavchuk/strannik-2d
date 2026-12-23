@@ -23,19 +23,22 @@ const SWAY_DECAL_SHADER: Shader = preload("res://assets/shaders/blood_decal_sway
 @export var color: Color = Color(0.62, 0.15, 0.15)
 @export_group("Drops")
 @export var drop_textures: Array[Texture2D] = []
-## Drops per blow at strength 0 and 1 (a random count up to that, at least about 60% of it).
-@export var drops: Vector2i = Vector2i(6, 24)
-## Share of drops sprayed back toward the attacker (the rest fly on along the blow).
-@export_range(0.0, 1.0) var drop_toward_share: float = 0.7
+## Drops per blow at amount 0 and 1 (the damage share bleed is given, or its strength),
+## varied by ± drop_count_vary.
+@export var drops: Vector2i = Vector2i(4, 30)
+@export_range(0.0, 1.0) var drop_count_vary: float = 0.15
+## Share of drops sprayed back toward the attacker (the rest fly on along the blow, away
+## from him). Low, so the spray shows which way the blow came from (0.7 until 2026-12-23).
+@export_range(0.0, 1.0) var drop_toward_share: float = 0.2
 ## Speed (px/s, min and max, at full strength) along their way, spread (rad) either side of
 ## it, extra upward speed (px/s), gravity (px/s²).
-@export var drop_speed: Vector2 = Vector2(100.0, 330.0)
-@export var drop_spread: float = 0.75
-@export var drop_lift: Vector2 = Vector2(200.0, 440.0)
-@export var drop_gravity: float = 1500.0
+@export var drop_speed: Vector2 = Vector2(140.0, 420.0)  # (100–330, then briefly 145–470, until 2026-12-23)
+@export var drop_spread: float = 0.45  # (0.75 until 2026-12-23)
+@export var drop_lift: Vector2 = Vector2(130.0, 300.0)  # (200–440 until 2026-12-23: lower, so it follows the blow)
+@export var drop_gravity: float = 1900.0  # (1500 until 2026-12-23: more keeps the faster throw short)
 ## Size (scale of the 32 px sprite; drop_size_bias below 1 favours the high end, above 1
 ## the low end), opacity, and stretch along the motion per px/s.
-@export var drop_scale: Vector2 = Vector2(0.35, 1.2)
+@export var drop_scale: Vector2 = Vector2(0.25, 0.85)  # (0.35–1.2 until 2026-12-23)
 @export var drop_size_bias: float = 0.75
 @export var drop_alpha: Vector2 = Vector2(0.45, 1.0)
 @export var drop_stretch: float = 0.0016
@@ -142,15 +145,17 @@ func _ready() -> void:
 ## [param strength] 0..1, on a body drawn at [param draw_z] that stands at depth
 ## [param depth] (its "stand_z": the surfaces its blood can land on). [param splats]
 ## false: drops only, no splats (blood that isn't an impact, e.g. a beheaded neck's spurts).
+## [param amount] 0..1 sets how many drops (the level passes the damage's share of a big
+## hit); below 0, strength does.
 func bleed(at: Vector2, direction: Vector2, strength: float, draw_z: int, depth: int,
-		splats: bool = true) -> void:
+		splats: bool = true, amount: float = -1.0) -> void:
 	var s: float = clampf(strength, 0.0, 1.0)
+	var a: float = clampf(amount, 0.0, 1.0) if amount >= 0.0 else s
 	var dir: Vector2 = direction.normalized() if direction.length() > 0.01 else Vector2.RIGHT
 	_blow += 1
 	_blow_soaks[_blow] = 0
 	_blow_backdrops[_blow] = 0
-	var most: int = roundi(lerpf(drops.x, drops.y, s))
-	var count: int = _rng.randi_range(maxi(drops.x, roundi(most * 0.6)), maxi(drops.x, most))
+	var count: int = maxi(roundi(lerpf(drops.x, drops.y, a) * _rng.randf_range(1.0 - drop_count_vary, 1.0 + drop_count_vary)), 1)
 	for i: int in count:
 		var way: Vector2 = -dir if _rng.randf() < drop_toward_share else dir
 		var heading: Vector2 = way.rotated(_rng.randf_range(-drop_spread, drop_spread))

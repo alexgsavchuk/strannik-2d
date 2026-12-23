@@ -66,6 +66,7 @@ signal interacted(target: Node2D)
 @export var panel_grow_time: float = 0.2
 @export_range(0.0, 1.0) var panel_start_scale: float = 0.7
 
+var _arrow_image: Texture2D = null  # what the ARROW shape shows now (the arrow or the hand)
 var _hovered: Node2D = null
 ## Kept highlighted while not hovered (e.g. whatever the loot panel shows).
 var _selected: Node2D = null
@@ -318,7 +319,8 @@ func _mouse_over_gui() -> bool:
 func _set_cursor(hand: bool) -> void:
 	_hand_shown = hand
 	var texture: Texture2D = hand_cursor if hand else arrow_cursor
-	if texture != null:
+	if texture != null and texture != _arrow_image:  # (rebuilt only when it changes)
+		_arrow_image = texture
 		Input.set_custom_mouse_cursor(texture, Input.CURSOR_ARROW, hand_hotspot if hand else arrow_hotspot)
 
 
