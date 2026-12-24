@@ -20,8 +20,8 @@ extends Node2D
 @export_range(0.0, 1.0) var max_alpha: float = 0.14
 ## Heat a blow adds: this plus up to the same again by its strength (0..1).
 @export var heat_per_blow: float = 0.6
-@export var heat_threshold: float = 0.4  # (1 until 2026-12-23)
-@export var heat_full: float = 4.5  # (6 until 2026-12-23)
+@export var heat_threshold: float = 1.0
+@export var heat_full: float = 6.0
 @export var max_heat: float = 16.0
 ## A blow this close (px) to a cloud heats it (and pulls it a little toward itself).
 @export var merge_distance: float = 520.0
